@@ -141,7 +141,7 @@ Multipart form fields:
 
 - Each item has the `/api/look` shape plus `index`, `source` and `status` (200, 400, 413 or 429). One bad or busy item never fails the others.
 - The whole request is **429** (with the body above) only when every item was refused as busy; **422** when it has 0 or more than 8 photos or a `sources` list of the wrong length; **503** when the model is not available.
-- The model work: each frame is detected separately (the installed face detector takes one image per call), then **all faces from all frames are embedded in one GPU batch**; the embeddings are identical to `/api/look`'s (cosine 1.0 measured).
+- The model work: each frame is detected separately (the installed face detector takes one image per call), then every face is embedded with the same shapes `/api/look` uses (one face per call; with `RECONIZE_HYBRID_EMBED=1`, batches of 8 for 3+ faces). Until 2026-12 all faces went into one variable-size batch, which slowed the shared live session for `/api/look` callers (p95 3-6x higher under mixed load); see `docs/experiments/2026-12-01-hub-followups.md`. Results are unchanged.
 - Fairness: a batch is one turn for the calling account (source `batch:<account>`), so a batch of 8 holds the live model about as long as 8 single frames; kiosks and other cameras wait for at most one batch.
 - Nothing is saved, published or remembered.
 
