@@ -336,9 +336,12 @@ class BusyBodyTests(ContractCase):
 
 
 class BatchEngineTests(unittest.TestCase):
-    """WP4: detect_faces_batch detects frame by frame, embeds ALL faces in ONE call."""
+    """WP4: detect_faces_batch detects frame by frame, then embeds with the
+    shapes /api/look uses: batch 1 per face on the live session, never one
+    variable-size call (2026-12: each size change slowed that shared session;
+    docs/experiments/2026-12-01-hub-followups.md C2)."""
 
-    def test_one_recognition_call_for_all_frames_and_same_normalisation(self):
+    def test_same_shapes_as_look_and_same_normalisation(self):
         from types import SimpleNamespace
 
         import numpy as np
@@ -358,20 +361,58 @@ class BatchEngineTests(unittest.TestCase):
             input_size = (112, 112)
 
             def get_feat(self, imgs):
-                calls.append(len(imgs))
-                return np.stack([np.full(512, i + 1.0, np.float32) for i in range(len(imgs))])
+                n = len(imgs) if isinstance(imgs, list) else 1  # one aligned face = batch 1
+                calls.append(n)
+                return np.stack([np.full(512, i + 1.0, np.float32) for i in range(n)])
 
         app = SimpleNamespace(det_model=Det(), models={"recognition": Rec()})
         frames = [np.full((100, 160, 3), n, np.uint8) for n in (2, 0, 3)]
         with patch.object(engine, "get_face_app", lambda: app), patch.object(engine, "_live_app", None):
             timings = {}
             out = engine.detect_faces_batch(frames, timings)
-        self.assertEqual(calls, [5], "one batched embedding call for all 5 faces")
+        self.assertEqual(calls, [1] * 5, "batch 1 per face, the only shape /api/look gives this session")
         self.assertEqual([len(f) for f in out], [2, 0, 3])
         for f in out[0] + out[2]:
             self.assertAlmostEqual(float(np.linalg.norm(f.embedding)), 1.0, places=5)
         self.assertIn("embedding_ms", timings)
         self.assertFalse(engine.inference_lock.locked())
+
+    def test_with_hybrid_each_session_keeps_one_shape(self):
+        from types import SimpleNamespace
+
+        import numpy as np
+
+        from app.face_recognition import engine
+
+        single, eight = [], []
+
+        class Det:
+            def detect(self, img, max_num=0, metric="default"):
+                n = int(img[0, 0, 0])
+                boxes = np.array([[10 + 30 * i, 10, 40 + 30 * i, 50, 0.9] for i in range(n)], np.float32).reshape(-1, 5)
+                kps = np.tile(np.array([[20, 20], [30, 20], [25, 28], [21, 36], [29, 36]], np.float32), (n, 1, 1))
+                return boxes, kps
+
+        class Rec:
+            input_size = (112, 112)
+
+            def __init__(self, log):
+                self.log = log
+
+            def get_feat(self, imgs):
+                n = len(imgs) if isinstance(imgs, list) else 1
+                self.log.append(n)
+                return np.stack([np.full(512, i + 1.0, np.float32) for i in range(n)])
+
+        app = SimpleNamespace(det_model=Det(), models={"recognition": Rec(single)})
+        rec8 = Rec(eight)
+        with patch.object(engine, "get_face_app", lambda: app), patch.object(engine, "_live_app", None),                 patch.object(engine, "_hybrid_session", lambda a, lane: rec8):
+            many = engine.detect_faces_batch([np.full((100, 160, 3), n, np.uint8) for n in (2, 0, 3)])
+            few = engine.detect_faces_batch([np.full((100, 160, 3), n, np.uint8) for n in (1, 1)])
+        self.assertEqual([len(f) for f in many], [2, 0, 3])
+        self.assertEqual([len(f) for f in few], [1, 1])
+        self.assertEqual(eight, [8], "5 faces: one padded batch of 8 on the batch-8 session")
+        self.assertEqual(single, [1, 1], "2 faces: batch 1 each on the single-face session")
 
 
 class BatchLookTests(ContractCase):

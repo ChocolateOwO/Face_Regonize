@@ -607,14 +607,25 @@ def detect_faces(image_bgr: np.ndarray, timings: dict | None = None,
     ]
 
 
+def _batch_feats(rec_model, rec8, aligned: list) -> np.ndarray:
+    """Embeddings for /api/look/batch. Same shapes as /api/look: batch 1 on
+    the single-face session, and batch 8 on rec8 for 3+ faces when hybrid is
+    on. Before 2026-12 the non-hybrid path sent every face of the request in
+    one call (a variable batch size) to the same session /api/look uses,
+    and each change of size costs that session extra time on onnxruntime
+    1.29 + CUDA (see the hybrid note above). Measurement:
+    docs/experiments/2026-12-01-hub-followups.md (C2)."""
+    return _embed_aligned(rec_model, rec8, aligned)
+
+
 def detect_faces_batch(images: list[np.ndarray], timings: dict | None = None,
                        lock_timeout: float | None = None) -> list[list[DetectedFace]]:
     """detect_faces() for several frames under ONE lock hold (robot hub F6).
 
     The installed SCRFD detector has a fixed batch size of 1, so frames are
     detected one after another; every face from every frame is then aligned
-    exactly as ArcFaceONNX.get() does and embedded in ONE batched
-    recognition call (that model accepts any batch size)."""
+    exactly as ArcFaceONNX.get() does and embedded with the same shapes as
+    /api/look (_batch_feats)."""
     from insightface.utils import face_align
 
     ctx_lane, ctx_workload = _context.get()
@@ -630,11 +641,7 @@ def detect_faces_batch(images: list[np.ndarray], timings: dict | None = None,
         rec_model = app.models["recognition"]
         aligned = [face_align.norm_crop(image, landmark=face.kps, image_size=rec_model.input_size[0])
                    for image, faces in zip(images, per_image) for face in faces]
-        rec8 = _hybrid_session(app, ctx_lane)
-        if rec8 is not None:  # hybrid: batch 1 or batch 8 only, never a variable size
-            feats = _embed_aligned(rec_model, rec8, aligned)
-        else:
-            feats = rec_model.get_feat(aligned) if aligned else np.zeros((0, 512), np.float32)
+        feats = _batch_feats(rec_model, _hybrid_session(app, ctx_lane), aligned)
         t_embed = time.perf_counter()
 
     if timings is not None:
