@@ -25,6 +25,7 @@ Safety rails before and during a run:
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 import gc
 from datetime import datetime, timedelta
 import logging
@@ -180,19 +181,44 @@ def _original_path(storage_path, photo_batches_dir, batch, photo):
     return None
 
 
+@contextmanager
+def _gpu_turn():
+    """Around ONE model call on the dedicated instance: step aside for a
+    waiting live caller, then take a Mice Hub GPU lease when enabled
+    (MICE_HUB_GPU_LEASE=1; fail-open, no-op otherwise). Never the kiosk
+    inference lock: this instance has its own sessions, and busy_reason()
+    pauses the job between photos. So the Hub is never awaited while a local
+    inference lock is held."""
+    from app.services import hub_scheduler, inference_priority
+
+    inference_priority.yield_to_interactive()
+    with hub_scheduler.lease("backfill"):
+        yield
+
+
 def _embed(app, img: np.ndarray) -> list:
-    """Detect with the Event tiling and embed, on the DEDICATED instance."""
+    """Detect with the Event tiling and embed, on the DEDICATED instance.
+    One GPU turn per detector call (global pass or tile) and per chunk of
+    embeddings, as Event Photo does; same calls in the same order."""
     from insightface.app.common import Face
 
     from app.face_recognition.engine import DetectedFace
-    from app.services.event_photo_detection_service import collect_candidates
+    from app.services.event_photo_detection_service import EMBED_CHUNK, collect_candidates
 
+    class _OneCallAtATime:
+        def detect(self, crop, max_num=0, metric="default"):
+            with _gpu_turn():
+                return app.det_model.detect(crop, max_num=max_num, metric=metric)
+
+    candidates = collect_candidates(img, _OneCallAtATime())
     faces = []
-    for candidate in collect_candidates(img, app.det_model):
-        face = Face(bbox=candidate.bbox.astype(np.float32), kps=candidate.kps, det_score=candidate.score)
-        app.models["recognition"].get(img, face)
-        faces.append(DetectedFace(face.normed_embedding.astype(np.float32),
-                                  tuple(candidate.bbox.tolist()), candidate.score))
+    for start in range(0, len(candidates), EMBED_CHUNK):
+        with _gpu_turn():
+            for candidate in candidates[start:start + EMBED_CHUNK]:
+                face = Face(bbox=candidate.bbox.astype(np.float32), kps=candidate.kps, det_score=candidate.score)
+                app.models["recognition"].get(img, face)
+                faces.append(DetectedFace(face.normed_embedding.astype(np.float32),
+                                          tuple(candidate.bbox.tolist()), candidate.score))
     return faces
 
 
