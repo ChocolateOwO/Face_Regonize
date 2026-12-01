@@ -140,6 +140,19 @@ def _remember(job_id: str, key: tuple[int, int, int], text: str) -> None:
     while len(_texts) > _TEXT_CACHE_LIMIT:
         _texts.popitem(last=False)
 
+# job_id -> ((file id, mtime ns, size), summary). The few fields the video
+# scheduler polls, so an idle poll costs one stat per job instead of parsing
+# every state.json (a long batch's state reached 6.4 MB: ~8 parses/s held
+# _lock and ~29% of a core, Mice Hub request 18, 2026-11-26). Keyed by the
+# same file identity as _texts: any write, by this process or not, changes it.
+_summaries: dict[str, tuple[tuple[int, int, int], dict]] = {}
+
+def _summarize(state: dict) -> dict:
+    render = state.get("render") or {}
+    return dict(id=state["id"], status=state.get("status"), kind=state.get("kind"),
+                scheduler_version=state.get("scheduler_version"), created_at=state.get("created_at"),
+                render_status=render.get("status"), render_requested_at=render.get("requested_at"))
+
 def _read(job_id: str) -> dict:
     path = directory(job_id) / "state.json"
     if path.is_symlink():
@@ -147,18 +160,55 @@ def _read(job_id: str) -> dict:
     try:
         key = _identity(path)
         cached = _texts.get(job_id)
+        stable = True
         if cached is not None and cached[0] == key:
             text = cached[1]
         else:
             text = path.read_text(encoding="utf-8")
-            if _identity(path) == key:
+            stable = _identity(path) == key
+            if stable:
                 _remember(job_id, key, text)
         state = json.loads(text)
         if state["id"] != job_id:
             raise NotFound("Experiment not found")
+        if stable:
+            _summaries[job_id] = (key, _summarize(state))
         return state
     except (OSError, ValueError, KeyError) as exc:
         raise NotFound("Experiment not found") from exc
+
+def _summary(job_id: str) -> dict:
+    path = directory(job_id) / "state.json"
+    if path.is_symlink():
+        raise NotFound("Experiment not found")
+    try:
+        key = _identity(path)
+    except OSError as exc:
+        raise NotFound("Experiment not found") from exc
+    cached = _summaries.get(job_id)
+    if cached is not None and cached[0] == key:
+        return dict(cached[1])
+    return _summarize(_read(job_id))
+
+def job_summaries() -> list[dict]:
+    """Every job's scheduler-relevant fields (see _summaries), newest first.
+    Each row matches the state.json on disk at the moment of the call; read
+    the full state with _read() under _lock before acting on a job."""
+    initialize()
+    with _lock:
+        result, present = [], set()
+        if ROOT.exists() and not ROOT.is_symlink():
+            for path in ROOT.iterdir():
+                try:
+                    row = _summary(path.name)
+                except NotFound:
+                    continue
+                present.add(row["id"])
+                if row["status"] != "uploading":
+                    result.append(row)
+        for job_id in [k for k in _summaries if k not in present]:
+            _summaries.pop(job_id, None)  # deleted jobs
+        return sorted(result, key=lambda s: s["created_at"] or "", reverse=True)
 
 def _write(state: dict) -> dict:
     path = directory(state["id"])
@@ -170,9 +220,12 @@ def _write(state: dict) -> dict:
         try:
             os.replace(temp, path / "state.json")
             try:
-                _remember(state["id"], _identity(path / "state.json"), text)
+                key = _identity(path / "state.json")
+                _remember(state["id"], key, text)
+                _summaries[state["id"]] = (key, _summarize(state))
             except OSError:
                 _texts.pop(state["id"], None)  # next read goes to disk
+                _summaries.pop(state["id"], None)
             return copy.deepcopy(state)
         except PermissionError:
             if time.monotonic() >= deadline:

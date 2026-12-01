@@ -25,6 +25,11 @@ from app.services.scan_settings import ScanSettings
 logger = logging.getLogger(__name__)
 MAX_PENDING = 32
 DEFAULT_WORKERS = 2
+# Every change that can admit work (enqueue, worker end, cancel, render
+# request, settings) sets _wake, so the loop only needs a slow fallback poll
+# for waits nothing signals (RAM or disk space freed by other programs).
+POLL_SECONDS = 2.0
+SCHEDULED = {'queued', 'running'}
 
 def worker_ceiling() -> int:
     """Highest accepted worker limit: one logical CPU per worker. Each worker
@@ -105,9 +110,7 @@ def telemetry():
     gpu = gpu_usage()
     with video._lock:
         queued_batches = queued_sources = 0
-        for state in video.list_jobs():
-            if not state.get('scheduler_version') or state['status'] not in {'queued', 'running'}:
-                continue
+        for state in _scheduled_states():
             waiting = sum(s['status'] in {'pending', 'queued'} for s in state.get('videos', [state]))
             queued_sources += waiting
             if waiting and not any(k[0] == state['id'] for k in _workers):
@@ -188,7 +191,7 @@ def enqueue(job_id, settings, requested='auto', render_settings=None):
         state = video._read(job_id)
         if state['status'] != 'ready':
             raise video.Busy('Only a ready upload can start. This experiment already has a run.')
-        if sum(s['status'] in video.ACTIVE for s in video.list_jobs()) >= MAX_PENDING:
+        if sum(s['status'] in video.ACTIVE for s in video.job_summaries()) >= MAX_PENDING:
             raise video.Busy('Video queue is full (32 batches). Wait for a batch to finish.')
         try:
             index, model = freeze(job_id)
@@ -390,13 +393,25 @@ def dispatch():
             tick()
         except Exception:
             logger.exception('Video queue dispatch failed; persisted jobs retained')
-        _wake.wait(.25); _wake.clear()
+        _wake.wait(POLL_SECONDS); _wake.clear()
+
+def _scheduled_states():
+    """Full states of scheduler jobs that are queued or running. Only those
+    are parsed; the rest are filtered on cached summaries. Caller holds video._lock."""
+    states = []
+    for row in video.job_summaries():
+        if row['scheduler_version'] and row['status'] in SCHEDULED:
+            try:
+                states.append(video._read(row['id']))
+            except video.NotFound:
+                continue
+    return states
 
 def tick():
     global _sequence
     with video._lock:
         for _ in range(config()['max_workers'] - len(_workers)):
-            jobs = [s for s in video.list_jobs() if s.get('scheduler_version') and s['status'] in {'queued', 'running'}]
+            jobs = _scheduled_states()
             jobs.sort(key=lambda s: (s.get('last_dispatched', 0), s['queued_at'], s['id']))
             admitted = False
             for state in jobs:
@@ -447,9 +462,9 @@ def tick():
                 break
         # Later renders of retained local uploads take any worker slot still free.
         for _ in range(config()['max_workers'] - len(_workers)):
-            waiting = sorted((s for s in video.list_jobs() if s.get('scheduler_version') and s.get('kind') != 'drive_batch'
-                              and s['status'] == 'completed' and (s.get('render') or {}).get('status') == 'queued'
-                              and (s['id'], 'local') not in _workers), key=lambda s: (s['render'].get('requested_at') or '', s['id']))
+            waiting = sorted((s for s in video.job_summaries() if s['scheduler_version'] and s['kind'] != 'drive_batch'
+                              and s['status'] == 'completed' and s['render_status'] == 'queued'
+                              and (s['id'], 'local') not in _workers), key=lambda s: (s['render_requested_at'] or '', s['id']))
             if not waiting or psutil.virtual_memory().available < 1024**3:
                 break
             key = (waiting[0]['id'], 'local')
@@ -679,7 +694,7 @@ def decorate(result, state):
         return
     with video._lock:
         result['active_workers'] = sum(k[0] == state['id'] for k in _workers)
-        queued = sorted((s for s in video.list_jobs() if s.get('scheduler_version') and s['status'] in {'queued', 'running'}),
+        queued = sorted(_scheduled_states(),
                         key=lambda s: (s.get('last_dispatched', 0), s['queued_at'], s['id']))
         result['queue_position'] = next((i+1 for i,s in enumerate(queued) if s['id'] == state['id']), None)
 
