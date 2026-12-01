@@ -119,3 +119,16 @@ test("camera list: Hub cameras become CCTV devices; no Hub = none",async()=>{
  assert.deepEqual(await hub.listHubCameras(async()=>{throw new Error("401");}),[]);
  assert.equal(hub.isHubDevice("a1b2c3-local-device"),false);
 });
+
+test("camera list: a late Hub list is labelled, never shown as current",async()=>{
+ const current=await hub.fetchHubCameras(async()=>({enabled:true,cameras:[{dev:"pc:Desk Cam",name:"Desk Cam"}],reason:"",stale:false,age_seconds:0,pending:false}));
+ assert.deepEqual(current,{devices:[{deviceId:"hub:pc:Desk Cam",label:"Hub · Desk Cam"}],notice:"",pending:false});
+ const stale=await hub.fetchHubCameras(async()=>({enabled:true,cameras:[{dev:"pc:Desk Cam",name:"Desk Cam"}],reason:"The Mice Hub is still listing its cameras.",stale:true,age_seconds:42.4,pending:true}));
+ assert.equal(stale.devices.length,1);assert.equal(stale.pending,true);
+ assert.match(stale.notice,/last known list from 42 s ago/);assert.match(stale.notice,/still listing/);
+ const cold=await hub.fetchHubCameras(async()=>({enabled:true,cameras:[],reason:"The Mice Hub is still listing its cameras.",stale:false,age_seconds:null,pending:true}));
+ assert.deepEqual(cold,{devices:[],notice:"Mice Hub cameras: The Mice Hub is still listing its cameras.",pending:true});
+ const off=await hub.fetchHubCameras(async()=>({enabled:false,cameras:[],reason:"not configured"}));
+ assert.deepEqual(off,{devices:[],notice:"",pending:false});
+ assert.deepEqual(await hub.fetchHubCameras(async()=>{throw new Error("network");}),{devices:[],notice:"",pending:false});
+});

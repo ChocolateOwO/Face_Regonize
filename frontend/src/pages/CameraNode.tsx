@@ -10,7 +10,7 @@ import {
 } from "../api/cameras";
 import { Badge, Button, Card, Input, PageHeader } from "../components/ui";
 import { reportObservation, type AgentScan } from "../nodeObservation";
-import { hubDevOf, isHubDevice, listHubCameras, openHubCamera, type HubStreamHandle } from "../hubStream";
+import { fetchHubCameras, hubDevOf, isHubDevice, openHubCamera, type HubStreamHandle } from "../hubStream";
 
 /**
  * A camera station. Two genuinely different shapes live on this one page:
@@ -567,6 +567,10 @@ function MultiCameraStation({
   const [permissionGranted, setPermissionGranted] = useState(false);
   const [checkingPermission, setCheckingPermission] = useState(true);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  // What the page says about Mice Hub cameras when the Hub's list is late or
+  // old (hubStream.fetchHubCameras); "" when it is current or there is no Hub.
+  const [hubNotice, setHubNotice] = useState("");
+  const hubRetryRef = useRef<{ timer: number | null; tries: number }>({ timer: null, tries: 0 });
 
   // ---- Activity-controlled detection (Task 1D §14-22) --------------------
   const [activities, setActivities] = useState<{ id: string; name: string }[]>([]);
@@ -693,16 +697,41 @@ function MultiCameraStation({
         if (withPermission) throw err;
         return [] as CameraDevice[];
       }),
-      listHubCameras(apiGet),
+      fetchHubCameras(apiGet),
     ]);
-    return [...local, ...hub];
+    setHubNotice(hub.notice);
+    if (hub.pending) scheduleHubRetry();
+    else hubRetryRef.current.tries = 0;
+    return [...local, ...hub.devices];
   }
+
+  // The backend answers the camera list within ~3 s; a cold Hub can take up
+  // to ~10 s to list its cameras. While its list is still pending, look again
+  // a few times so Hub cameras appear (and saved ones restart) on their own.
+  function scheduleHubRetry() {
+    const retry = hubRetryRef.current;
+    if (retry.timer !== null || retry.tries >= 5) return;
+    retry.tries += 1;
+    retry.timer = window.setTimeout(() => {
+      retry.timer = null;
+      listAllCameras()
+        .then((devices) => mergeAndRestore(devices, false, true))
+        .catch(() => {});
+    }, 3000);
+  }
+  useEffect(() => {
+    const retry = hubRetryRef.current; // one object for the page's lifetime
+    return () => {
+      if (retry.timer !== null) window.clearTimeout(retry.timer);
+      retry.tries = 99; // unmounted: no further retries
+    };
+  }, []);
 
   function updateCard(cameraId: string, patch: Partial<CameraCard>) {
     setCards((prev) => prev.map((c) => (c.cameraId === cameraId ? { ...c, ...patch } : c)));
   }
 
-  function mergeAndRestore(devices: CameraDevice[], granted: boolean) {
+  function mergeAndRestore(devices: CameraDevice[], granted: boolean, skipRunning = false) {
     const availableIds = new Set(devices.map((d) => d.deviceId));
     setAvailableDeviceIds(availableIds);
 
@@ -727,7 +756,8 @@ function MultiCameraStation({
     // §10 — a local camera is not opened until access is actually granted.
     // A Hub camera needs no browser permission (the Hub holds the camera).
     for (const sel of merged) {
-      if (sel.enabled && sel.cameraId && availableIds.has(sel.deviceId) && (granted || isHubDevice(sel.deviceId))) {
+      if (sel.enabled && sel.cameraId && availableIds.has(sel.deviceId) && (granted || isHubDevice(sel.deviceId))
+          && !(skipRunning && instancesRef.current.has(sel.cameraId))) {
         startCameraForSelection(sel);
       }
     }
@@ -1373,6 +1403,7 @@ function MultiCameraStation({
             </div>
           )}
         </div>
+        {hubNotice && <div className="text-xs text-amber-700 mb-2" data-testid="hub-camera-notice">{hubNotice}</div>}
         {selections.length === 0 ? (
           <div className="text-sm text-gray-400">No cameras detected on this PC yet.</div>
         ) : (

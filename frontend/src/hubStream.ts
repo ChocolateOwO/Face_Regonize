@@ -295,14 +295,48 @@ export function openHubCamera(dev: string, deps: HubStreamDeps = {}): Promise<Hu
   });
 }
 
-/** The Hub's cameras as CCTV devices ("Hub · <name>"), or [] without a Hub. */
-export async function listHubCameras(get: (path: string) => Promise<{ enabled: boolean; cameras: { dev: string; name: string }[] }>):
-  Promise<{ deviceId: string; label: string }[]> {
+type HubCameraList = {
+  enabled: boolean;
+  cameras: { dev: string; name: string }[];
+  reason?: string;
+  stale?: boolean;
+  age_seconds?: number | null;
+  pending?: boolean;
+};
+
+export type HubCameraResult = {
+  devices: { deviceId: string; label: string }[];
+  /** Shown next to the camera list: why Hub cameras are missing or not current. "" when all is well. */
+  notice: string;
+  /** The backend is still fetching the Hub's list; ask again shortly. */
+  pending: boolean;
+};
+
+/** The Hub's cameras as CCTV devices ("Hub · <name>") plus what the page
+ * should say about them. The backend answers within ~3 s even when the Hub
+ * is slow: then the list is the last one the Hub gave (stale) or empty
+ * (pending), never a silent mix-up with a current list. */
+export async function fetchHubCameras(get: (path: string) => Promise<HubCameraList>): Promise<HubCameraResult> {
   try {
     const data = await get("/api/hub/cameras");
-    if (!data?.enabled) return [];
-    return data.cameras.map((c) => ({ deviceId: hubDeviceId(c.dev), label: `Hub · ${c.name}` }));
+    if (!data?.enabled) return { devices: [], notice: "", pending: false };
+    const devices = (data.cameras ?? []).map((c) => ({ deviceId: hubDeviceId(c.dev), label: `Hub · ${c.name}` }));
+    const pending = Boolean(data.pending);
+    let notice = "";
+    if (data.stale) {
+      const age = typeof data.age_seconds === "number" ? ` from ${Math.max(1, Math.round(data.age_seconds))} s ago` : "";
+      notice = `Mice Hub cameras: showing the last known list${age}. ${data.reason ?? ""}`.trim();
+    } else if (data.reason) {
+      notice = `Mice Hub cameras: ${data.reason}`;
+    }
+    return { devices, notice, pending };
   } catch {
-    return [];
+    return { devices: [], notice: "", pending: false };
   }
+}
+
+/** The Hub's cameras as CCTV devices ("Hub · <name>"), or [] without a Hub. */
+export async function listHubCameras(get: (path: string) => Promise<HubCameraList>):
+  Promise<{ deviceId: string; label: string }[]> {
+  return (await fetchHubCameras(get)).devices;
 }

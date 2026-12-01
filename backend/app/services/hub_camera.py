@@ -16,10 +16,21 @@ Session rules, exactly like a local camera.
 Bounds: connect 3 s, read 10 s (a Hub that goes quiet ends the stream and the
 page reconnects with backoff), at most MAX_FRAME_BYTES per frame and
 MAX_BUFFER_BYTES buffered; anything else is dropped as an invalid frame.
+
+Camera list: the Hub answers /api/cameras only after it has listed this PC's
+webcams (ffmpeg -list_devices: up to 10 s when cold, then cached by the Hub
+for 60 s). The CCTV page lists local and Hub cameras together, so a page
+request never waits longer than LIST_WAIT. One background fetch per Hub
+(whole deadline LIST_DEADLINE) keeps going meanwhile. Until it answers, the
+page gets the last good list, marked stale and at most LAST_GOOD_TTL old, or
+an empty list marked pending, and asks again.
 """
 from __future__ import annotations
 
+import json
 import re
+import threading
+import time
 from collections.abc import Iterator
 
 import requests
@@ -28,7 +39,10 @@ from app.services import hub_link
 
 CONNECT_TIMEOUT = 3.0
 READ_TIMEOUT = 10.0
-LIST_TIMEOUT = 3.0
+LIST_TIMEOUT = 3.0          # connect timeout of the list request
+LIST_WAIT = 3.0             # longest a page request waits for the list
+LIST_DEADLINE = 12.0        # whole background list fetch (the Hub's cold ffmpeg probe takes up to 10 s)
+LAST_GOOD_TTL = 60.0        # how long a last good list may stand in for a slow or failed Hub
 CHUNK = 64 * 1024
 MAX_FRAME_BYTES = 4 * 1024 * 1024
 MAX_BUFFER_BYTES = 2 * MAX_FRAME_BYTES
@@ -57,21 +71,34 @@ def _base() -> str:
     return base
 
 
-def list_cameras(get=requests.get) -> list[dict]:
-    """The Hub's cameras as [{dev, name, kind, live}] - nothing else is passed on."""
+def list_cameras(get=requests.get, deadline: float | None = None) -> list[dict]:
+    """The Hub's cameras as [{dev, name, kind, live}] - nothing else is passed on.
+    Gives up after `deadline` (default LIST_DEADLINE) seconds in all: connect,
+    the Hub's answer, body."""
+    deadline = LIST_DEADLINE if deadline is None else deadline
+    ends = time.monotonic() + deadline
     try:
-        resp = get(_base() + "/api/cameras", timeout=LIST_TIMEOUT, allow_redirects=False, stream=True)
+        resp = get(_base() + "/api/cameras", timeout=(min(LIST_TIMEOUT, deadline), deadline),
+                   allow_redirects=False, stream=True)
     except requests.RequestException as exc:
         raise HubCameraError(f"The Mice Hub did not answer ({type(exc).__name__}).", status=503) from exc
     try:
         if resp.status_code != 200:
             raise HubCameraError(f"The Mice Hub answered HTTP {resp.status_code} for its camera list.", status=502)
-        body = resp.raw.read(MAX_LIST_BYTES + 1, decode_content=True)
+        body = bytearray()
+        try:
+            while len(body) <= MAX_LIST_BYTES:
+                if time.monotonic() > ends:
+                    raise HubCameraError("The Mice Hub's camera list took too long.", status=503)
+                chunk = resp.raw.read(min(CHUNK, MAX_LIST_BYTES + 1 - len(body)), decode_content=True)
+                if not chunk:
+                    break
+                body += chunk
+        except (requests.RequestException, OSError) as exc:
+            raise HubCameraError(f"The Mice Hub's camera list was cut off ({type(exc).__name__}).", status=503) from exc
         if len(body) > MAX_LIST_BYTES:
             raise HubCameraError("The Mice Hub's camera list is too large.", status=502)
-        import json
-
-        data = json.loads(body.decode("utf-8"))
+        data = json.loads(bytes(body).decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
         raise HubCameraError("The Mice Hub's camera list could not be read.", status=502) from exc
     finally:
@@ -87,6 +114,79 @@ def list_cameras(get=requests.get) -> list[dict]:
         out.append({"dev": dev, "name": str(row.get("name") or dev)[:120], "kind": str(row.get("kind") or "")[:40],
                     "live": bool(row.get("live", True))})
     return out
+
+
+PENDING_REASON = "The Mice Hub is still listing its cameras."
+
+
+class _ListCache:
+    """At most one background list fetch per Hub, plus its last good list."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.base: str | None = None
+        self.fetch: threading.Thread | None = None
+        self.done = threading.Event()
+        self.good: list[dict] | None = None
+        self.good_at = 0.0
+        self.error = ""
+        self.fetches = 0  # Hub list requests started (tests, diagnostics)
+
+    def reset(self) -> None:
+        with self.lock:
+            self.base, self.good, self.good_at, self.error, self.fetches = None, None, 0.0, "", 0
+
+    def _run(self, base: str, get) -> None:
+        try:
+            cameras, error = list_cameras(get=get), ""
+        except HubCameraError as exc:
+            cameras, error = None, str(exc)
+        except Exception as exc:  # noqa: BLE001 - a failed fetch must not break the page
+            cameras, error = None, f"The Mice Hub's camera list failed ({type(exc).__name__})."
+        with self.lock:
+            if self.base == base:
+                if cameras is not None:
+                    self.good, self.good_at, self.error = cameras, time.monotonic(), ""
+                else:
+                    self.error = error
+            self.fetch = None
+            self.done.set()
+
+    def snapshot(self, get, wait: float) -> dict:
+        base = _base()
+        with self.lock:
+            if self.base != base:  # another Hub address: its old list does not apply
+                self.base, self.good, self.good_at, self.error = base, None, 0.0, ""
+            asked_at = time.monotonic()
+            if self.fetch is None:
+                self.done = threading.Event()
+                self.fetch = threading.Thread(target=self._run, args=(base, get), name="hub-camera-list", daemon=True)
+                self.fetches += 1
+                self.fetch.start()
+            done = self.done
+        done.wait(wait)
+        with self.lock:
+            if self.good is not None and self.good_at >= asked_at:
+                return {"cameras": [dict(c) for c in self.good], "reason": "", "stale": False,
+                        "age_seconds": 0.0, "pending": False}
+            pending = self.fetch is not None
+            reason = PENDING_REASON if pending else (self.error or PENDING_REASON)
+            age = time.monotonic() - self.good_at if self.good is not None else None
+            if age is not None and age <= LAST_GOOD_TTL:
+                return {"cameras": [dict(c) for c in self.good], "reason": reason, "stale": True,
+                        "age_seconds": round(age, 1), "pending": pending}
+            return {"cameras": [], "reason": reason, "stale": False, "age_seconds": None, "pending": pending}
+
+
+_list_cache = _ListCache()
+
+
+def camera_list(get=requests.get, wait: float | None = None) -> dict:
+    """The camera list for a page request, never waiting longer than `wait`:
+    {cameras, reason, stale, age_seconds, pending}. stale=True: the Hub did not
+    answer in time, these are the cameras it last listed (age_seconds ago).
+    pending=True: a list fetch is still running; ask again shortly."""
+    return _list_cache.snapshot(get=get, wait=LIST_WAIT if wait is None else wait)
 
 
 class MjpegParser:

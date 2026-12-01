@@ -25,11 +25,14 @@ BOUNDARY = "reconizehub"
 def hub_cameras(user: User = Depends(get_current_user)):
     link = hub_link.status()
     if not link["configured"]:
-        return {"enabled": False, "reason": link["reason"], "cameras": []}
+        return {"enabled": False, "reason": link["reason"], "cameras": [], "stale": False,
+                "age_seconds": None, "pending": False}
     try:
-        return {"enabled": True, "reason": "", "cameras": hub_camera.list_cameras()}
+        # Waits at most hub_camera.LIST_WAIT; see camera_list() for stale/pending.
+        return {"enabled": True, **hub_camera.camera_list()}
     except hub_camera.HubCameraError as exc:
-        return {"enabled": True, "reason": str(exc), "cameras": []}
+        return {"enabled": True, "reason": str(exc), "cameras": [], "stale": False,
+                "age_seconds": None, "pending": False}
 
 
 @router.get("/cam.stream")
