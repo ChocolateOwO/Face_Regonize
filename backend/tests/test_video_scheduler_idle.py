@@ -114,7 +114,16 @@ class IdleSchedulerTests(unittest.TestCase):
                 self.assertTrue(gate.wait(5))
             return self.simple_download(item, *rest)
         keys = list(self.items)
-        with patch.object(drive, 'download', download):
+        ended = {}
+        real_run = scheduler.run_source
+        def run_source(key, source, token):
+            # The worker's own end (its finally sets _wake): the latency under
+            # test is from here to the next start, not the worker's own work.
+            try:
+                return real_run(key, source, token)
+            finally:
+                ended.setdefault(key[0], time.perf_counter())
+        with patch.object(drive, 'download', download), patch.object(scheduler, 'run_source', run_source):
             first = self.submit('Held', [keys[0]])
             second = self.submit('Next', [keys[1]])
             third = self.submit('Cancelled then next', [keys[2], keys[3]])
@@ -122,11 +131,11 @@ class IdleSchedulerTests(unittest.TestCase):
             while not started and time.monotonic() < deadline: time.sleep(.01)
             time.sleep(2.2)                # long idle wait while one worker holds the only slot
             scheduler.cancel(third['id'])
-            released = time.perf_counter(); gate.set()
+            gate.set()
             states = self.wait_jobs(first, second, third)
         later = [t for key, t in started if key == 'video_00002']
         self.assertEqual(len(later), 1)
-        self.assertLess(later[0] - released, 0.5, f'finish to next start {(later[0] - released) * 1000:.0f} ms')
+        self.assertLess(later[0] - ended[first['id']], 0.5, f'finish to next start {(later[0] - ended[first["id"]]) * 1000:.0f} ms')
         self.assertEqual([s['status'] for s in states[:2]], ['completed', 'completed'])
         self.assertEqual(states[2]['status'], 'cancelled')
         self.assertNotIn('video_00003', [key for key, _ in started])   # never dispatched after cancel
