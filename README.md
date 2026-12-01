@@ -30,7 +30,7 @@ model cache or credentials are included in Git.
 | Windows 10/11 x64 | | |
 | Git | any recent | `winget install --id Git.Git -e` |
 | Python | **3.13 x64** (with the `py` launcher) | `winget install --id Python.Python.3.13 -e` |
-| Node.js | **20.19+ or 22.12+** (tested 25.2.1, see `.node-version`) | `winget install --id OpenJS.NodeJS -e` |
+| Node.js | **24 LTS** recommended (tested 24.22.3 and 24.23.0, see `.node-version`); 20.19+ or 22.12+ also meet the build's minimum. Not 25.x: its `fs.cpSync` crashes the Help build when the folder path has non-ASCII (e.g. Thai) characters | `winget install --id OpenJS.NodeJS.24 -e` |
 | Browser | current Chrome or Edge | |
 | Internet | first setup and first start (packages, ~300 MB face model) | |
 | Optional: NVIDIA GPU | a driver where `nvidia-smi` works | NVIDIA driver; CUDA libraries come from pip |

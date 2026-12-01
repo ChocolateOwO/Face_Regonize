@@ -42,14 +42,20 @@ Check-Exit 'Python 3.13 (64-bit) is not installed.' 'winget install --id Python.
 Write-Host "  Python: $(& py -3.13 -c 'import sys; print(sys.version.split()[0])')"
 if (-not $SkipFrontend) {
     if (-not (Get-Command node -ErrorAction SilentlyContinue) -or -not (Get-Command npm -ErrorAction SilentlyContinue)) {
-        Fail 'Node.js (node and npm) is not installed.' 'winget install --id OpenJS.NodeJS -e   (Node 20.19+ or 22.12+; tested on the version in .node-version).'
+        Fail 'Node.js (node and npm) is not installed.' 'winget install --id OpenJS.NodeJS.24 -e   (Node 24 LTS; tested on the version in .node-version).'
     }
     $nodeVersion = (& node --version).TrimStart('v')
     $parts = $nodeVersion.Split('.')
     $major = [int]$parts[0]; $minor = [int]$parts[1]
     # Vite 8: Node ^20.19.0 or >=22.12.0
     if (-not (($major -eq 20 -and $minor -ge 19) -or ($major -eq 22 -and $minor -ge 12) -or $major -gt 22)) {
-        Fail "Node.js $nodeVersion is not supported by the frontend build (needs 20.19+ or 22.12+)." 'winget upgrade --id OpenJS.NodeJS -e'
+        Fail "Node.js $nodeVersion is not supported by the frontend build (needs 20.19+ or 22.12+)." 'winget install --id OpenJS.NodeJS.24 -e'
+    }
+    if ($major -eq 25) {
+        # Node 25.x fs.cpSync crashes the process (exit 127 / 0xC0000409) on a path with
+        # non-ASCII characters, which stops 'npm run build' while it copies the Help pages
+        # (frontend/vite.help.ts). Measured 2026-12-01 with 25.2.1; 24 LTS and 26 work.
+        Write-Warning "Node.js $nodeVersion can crash the frontend build in a folder whose path has non-ASCII characters. Use Node 24 LTS: winget install --id OpenJS.NodeJS.24 -e"
     }
     $pinned = (Get-Content (Join-Path $root '.node-version') -ErrorAction SilentlyContinue | Select-Object -First 1)
     Write-Host "  Node: $nodeVersion$(if ($pinned -and $pinned.Trim() -ne $nodeVersion) { "  (tested: $($pinned.Trim()))" })"
