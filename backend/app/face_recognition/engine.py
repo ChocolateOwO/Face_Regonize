@@ -174,6 +174,11 @@ def _load_background_app() -> None:
             app.prepare(ctx_id=0, det_size=(320, 320))
             _face_app = app
 
+        # Opt-in, off unless MICE_FACE_OV names a folder (the mice hub sets it): the hub
+        # measured this PC once and may move detection / embedding onto the Intel NPU or
+        # iGPU through OpenVINO. Without the variable this call returns at once.
+        _apply_openvino(_face_app)
+
         # Pay ONNX Runtime's first-call cost (memory arena growth, kernel
         # selection) here at startup, not on the user's first real scan.
         t0 = time.perf_counter()
@@ -183,6 +188,25 @@ def _load_background_app() -> None:
         provider = _provider_of(_face_app)
         with _state_guard:
             _mode.update(background_provider=provider, device=_device_name(provider))
+
+
+def _apply_openvino(app) -> None:
+    """Swap the det / recognition sessions for OpenVINO ones when the mice hub says so"""
+    folder = os.environ.get("MICE_FACE_OV", "").strip()
+    if not folder:
+        return
+    try:
+        import sys
+
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+        import ov_session
+
+        used = ov_session.apply(app, det_size=(320, 320))
+        if used:
+            logger.info("Face recognition running on OpenVINO %s", used)
+    except Exception:  # noqa: BLE001 — an OpenVINO problem must never block startup; the sessions above stay
+        logger.warning("OpenVINO face sessions not used", exc_info=True)
 
 
 def _provider_of(app) -> str:
