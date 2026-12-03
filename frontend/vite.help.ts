@@ -1,7 +1,17 @@
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
+
+function copyDir(src: string, dst: string) {
+  mkdirSync(dst, { recursive: true })
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    const from = resolve(src, entry.name)
+    const to = resolve(dst, entry.name)
+    if (entry.isDirectory()) copyDir(from, to)
+    else copyFileSync(from, to)
+  }
+}
 
 const help = fileURLToPath(new URL('../help/', import.meta.url))
 const languages = { en: 'English', th: 'ไทย', ja: '日本語', zh: '中文' }
@@ -36,7 +46,9 @@ export function bundledHelp(): Plugin {
       server.middlewares.use('/help', (request, response, next) => {
         if (request.method !== 'GET' && request.method !== 'HEAD') return next()
         const path = request.url?.split('?', 1)[0]
-        const page = pages.find((code) => path === `/${pageFile(code)}`)
+        const page = (path === '' || path === '/')
+          ? 'en'
+          : pages.find((code) => path === `/${pageFile(code)}`)
         if (page) {
           response.setHeader('Content-Type', 'text/html; charset=utf-8')
           response.end(request.method === 'HEAD' ? undefined : guide(page))
@@ -57,7 +69,7 @@ export function bundledHelp(): Plugin {
     writeBundle({ dir }) {
       if (!dir) throw new Error('Help requires a Vite output directory')
       const directory = resolve(dir, 'help')
-      cpSync(resolve(help, 'img'), resolve(directory, 'img'), { recursive: true })
+      copyDir(resolve(help, 'img'), resolve(directory, 'img'))
       for (const language of pages) {
         writeFileSync(resolve(directory, pageFile(language)), guide(language))
       }

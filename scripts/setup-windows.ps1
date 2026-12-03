@@ -92,11 +92,13 @@ Step "Configuration (.env)"
 Check-Exit 'Could not create .env.' 'Copy .env.example to .env by hand and set JWT_SECRET and ADMIN_PASSWORD.'
 
 if (-not $SkipFrontend) {
-    Step "Frontend packages"
+    Step "Frontend packages and build"
     Push-Location $frontend
     try {
         & npm ci --no-audit --no-fund
         Check-Exit 'npm ci failed.' 'Read the npm error above; usually network. Delete frontend\node_modules and retry.'
+        & npm run build
+        Check-Exit 'npm run build failed.' 'Read the build error above.'
     } finally { Pop-Location }
 }
 
