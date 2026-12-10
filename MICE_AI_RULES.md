@@ -9,3 +9,6 @@ This repo's own rule files (AGENTS.md, CLAUDE.md, PROJECT_RULES.md and the like)
 6. New machine: a short "run it on a new PC" section lives in README (install steps, where secrets live, test command). Keep it true.
 7. Back up a file before overwriting it; never commit keys, passwords, face photos or private data (this repo may be public).
 8. Every change: say what was not tested.
+9. Shared skills (`.agents/skills/`): bundled in git so every PC and AI (Claude, Codex, Gemini) uses the same skills. Read the matching `SKILL.md` before working:
+   - UI / web design: `.agents/skills/frontend-design/SKILL.md` (visual direction, typography) and `.agents/skills/webapp-design/SKILL.md` (tokens, layout, states, responsive checks)
+   - Communication & token thrift: `.agents/skills/caveman/SKILL.md`, `.agents/skills/plain-speak/SKILL.md`, `.agents/skills/token-thrift/SKILL.md`
