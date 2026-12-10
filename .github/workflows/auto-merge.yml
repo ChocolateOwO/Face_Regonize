@@ -1,7 +1,7 @@
 # Auto-merge: squash-merge a PR into main when:
 #   - it has the label "auto-merge", is not a draft, targets main
 #   - its branch is in THIS repo (not a fork)
-#   - the label was last added by the repo owner, Mannaja78520, or claude[bot]
+#   - the label was last added by the repo owner, Mannaja78520, ChocolateOwO, Kittifirst, or claude[bot]
 #   - no check run on the latest commit is failing or still running
 name: Auto-merge
 on:
@@ -25,7 +25,7 @@ jobs:
           script: |
             const LABEL = 'auto-merge';
             const {owner, repo} = context.repo;
-            const ALLOWED = [owner, 'Mannaja78520', 'claude[bot]'];
+            const ALLOWED = [owner, 'Mannaja78520', 'ChocolateOwO', 'Kittifirst', 'claude[bot]'];
 
             const list = await github.paginate(github.rest.pulls.list, {owner, repo, state: 'open', per_page: 100});
             const prs = list.filter(p => p.labels.some(l => l.name === LABEL));
