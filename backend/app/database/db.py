@@ -1,3 +1,5 @@
+"""SQLite engine, table creation and the request session dependency."""
+
 from __future__ import annotations
 
 from sqlmodel import Session, SQLModel, create_engine

@@ -1,3 +1,4 @@
+// Connect page: addresses and QR codes for opening Reconize from other devices.
 import { useEffect, useState } from "react";
 import { Card, PageHeader, Spinner } from "../components/ui";
 import { useCachedGet } from "../hooks/useCachedGet";

@@ -1,3 +1,5 @@
+"""Password hashing (bcrypt) and JWT access/file token create and decode."""
+
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone

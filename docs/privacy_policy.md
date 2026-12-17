@@ -1,6 +1,6 @@
 # Reconize — Privacy Policy
 
-**Last updated:** 25 August 2026
+**Last updated:** 12 October 2026
 
 Reconize is an event management and face recognition system used to register
 event participants, handle check-in, and organise event photographs. This
@@ -110,10 +110,15 @@ processed after that point.
 
 ## 5. Data retention
 
-Each set of processed event photographs is given a retention period of between
-one and seven days, chosen by the organiser. When that period expires, the
-application automatically deletes its local copies of those photographs and the
-associated processing records.
+Each set of processed event photographs is given a retention setting chosen by
+the organiser: either a period of between one and seven days, or
+"Never / ไม่ลบอัตโนมัติ" (no automatic deletion).
+
+When a period of days expires, the application automatically deletes its local
+copies of those photographs and the associated processing records. A set marked
+Never is not deleted automatically: its local copies and records are kept until
+the organiser deletes that set manually, or changes it to a period of days,
+which then starts from the moment of the change.
 
 Results already uploaded to Google Drive are not deleted automatically; they
 remain in the organiser's Drive account until the organiser removes them.

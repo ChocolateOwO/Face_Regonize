@@ -1,3 +1,5 @@
+"""Collects OS, CPU, RAM, GPU and library versions for the System info page."""
+
 from __future__ import annotations
 
 import platform

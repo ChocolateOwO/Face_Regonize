@@ -1,3 +1,4 @@
+// Browser smoke test: sign in and open the main pages.
 export default async function run(page, ui) {
   const results = {};
 

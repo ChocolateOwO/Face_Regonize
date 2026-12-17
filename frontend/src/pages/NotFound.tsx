@@ -1,3 +1,4 @@
+// 404 page for any address the app does not have.
 import { Link, useLocation } from "react-router-dom";
 import { Card } from "../components/ui";
 

@@ -1,3 +1,4 @@
+// Import page: upload CSV/Excel or a Google Sheet, map columns, preview and run.
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiPostForm, apiPostJson, ApiError, downloadFile } from "../api/client";
 import { Badge, Button, Card, Input, PageHeader, Spinner } from "../components/ui";

@@ -1,3 +1,4 @@
+// Which Event Photo outputs to export (shared by Download ZIP and Drive upload).
 import { useState } from "react";
 
 /** Phase O — ONE export selection, used by both "Download ZIP" and

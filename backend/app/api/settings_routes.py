@@ -1,3 +1,5 @@
+"""App settings (threshold, retention, cameras and others): read and update."""
+
 from __future__ import annotations
 
 import json

@@ -1,3 +1,4 @@
+// Dashboard: totals and the latest recognitions, live-updated.
 import { useRef } from "react";
 import { fileUrl } from "../api/client";
 import { Badge, Card, EmptyState, PageHeader, Spinner, StatCard } from "../components/ui";

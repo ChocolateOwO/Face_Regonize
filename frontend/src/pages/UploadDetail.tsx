@@ -1,3 +1,4 @@
+// One uploaded photo with its detected and matched faces.
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { apiGet, fileUrl } from "../api/client";

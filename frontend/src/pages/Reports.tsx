@@ -1,3 +1,4 @@
+// Reports page: attendance totals per activity and exports.
 import { Fragment, useState } from "react";
 import { apiGet, downloadFile } from "../api/client";
 import { Badge, Button, Card, EmptyState, PageHeader, Spinner, StatCard } from "../components/ui";

@@ -1,3 +1,5 @@
+"""Kiosk/upload recognition: match faces in a photo and record check-ins."""
+
 from __future__ import annotations
 
 import logging

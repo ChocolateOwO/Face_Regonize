@@ -1,3 +1,4 @@
+// Shows a person's best video frame with its face box and a correct/incorrect verdict.
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiPostJson } from "../api/client";
 import { Button } from "./ui";

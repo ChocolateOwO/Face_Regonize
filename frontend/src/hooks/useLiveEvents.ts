@@ -1,3 +1,4 @@
+// Subscribes to the live recognition event feed (WebSocket).
 import { useEffect, useRef } from "react";
 
 export interface LiveDetectionEvent {

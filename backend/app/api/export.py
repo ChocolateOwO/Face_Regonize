@@ -1,3 +1,5 @@
+"""CSV/Excel export of people, attendance and recognition history."""
+
 from __future__ import annotations
 
 import io

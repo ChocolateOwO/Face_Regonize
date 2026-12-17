@@ -1,3 +1,4 @@
+// Inputs for camera FPS, wait after a scan and scans per second.
 import { SCAN_RANGES, scanSettingsError, type ScanSettings } from "../api/scanSettings";
 
 export default function ScanSettingsFields({ value, onChange, disabled = false, dark = false, video = false }: {

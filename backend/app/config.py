@@ -1,3 +1,5 @@
+"""Settings read from .env: paths, database, JWT, recognition and Hub options."""
+
 from __future__ import annotations
 
 import os

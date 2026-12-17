@@ -1,3 +1,5 @@
+"""Dashboard numbers and attendance reports, overall and per activity."""
+
 from __future__ import annotations
 
 from datetime import date, datetime, time

@@ -1,3 +1,4 @@
+// Public privacy policy page (readable without signing in).
 import { Link } from "react-router-dom";
 
 // Public page — deliberately outside ProtectedRoute. A privacy policy has to

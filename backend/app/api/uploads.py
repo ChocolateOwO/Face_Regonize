@@ -1,3 +1,5 @@
+"""Uploaded recognition photos: list, view with detections, delete."""
+
 from __future__ import annotations
 
 from pathlib import Path

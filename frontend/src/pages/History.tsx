@@ -1,3 +1,4 @@
+// Recognition history: search, export and delete detections.
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet, downloadFile } from "../api/client";
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Pagination, Spinner } from "../components/ui";

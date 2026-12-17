@@ -1,3 +1,4 @@
+// Attendees page: who checked in, live-updated.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { fileUrl } from "../api/client";

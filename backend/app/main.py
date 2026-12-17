@@ -1,3 +1,5 @@
+"""FastAPI app: startup (migrations, model, index), routers, health and the built frontend."""
+
 from __future__ import annotations
 
 import asyncio

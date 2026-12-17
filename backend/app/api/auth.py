@@ -1,3 +1,5 @@
+"""Sign-in: issues the JWT and the file-read cookie for stored images."""
+
 from __future__ import annotations
 
 from datetime import datetime, timezone

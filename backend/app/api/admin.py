@@ -1,3 +1,5 @@
+"""Admin data tools: row counts and clearing attendance or recognition history."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends

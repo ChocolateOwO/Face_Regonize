@@ -1,3 +1,4 @@
+// Combobox for a participant's spoken language (common list or any language tag).
 import { useEffect, useId, useRef, useState } from "react";
 
 /** Editable combobox for a participant's spoken language.

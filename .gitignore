@@ -59,5 +59,7 @@ recordings/
 # Private local video uploads, representative images, reports and runtime logs
 /backend/local_video_experiment_storage/
 /backend/*.log
+# Server logs written when Main/Dummy are started from a script
+/logs/
 # release-manifest output of tools/release/make_release_manifest.py
 dist-release/

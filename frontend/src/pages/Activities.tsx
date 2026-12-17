@@ -1,3 +1,4 @@
+// Activities page: create stations, pick the current one and its camera.
 import { useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPostJson, apiPutJson, ApiError } from "../api/client";
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Spinner } from "../components/ui";

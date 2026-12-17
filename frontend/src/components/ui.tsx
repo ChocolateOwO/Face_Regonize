@@ -1,3 +1,4 @@
+// Small shared UI parts: cards, buttons, inputs, badges, tabs, pagination.
 import type { InputHTMLAttributes, ReactNode } from "react";
 
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {

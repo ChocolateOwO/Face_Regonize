@@ -1,3 +1,4 @@
+// Event Photo batches list: create a batch and upload photos.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiDelete, apiGet, apiPostFormWithProgress, apiPostJson, ApiError } from "../api/client";

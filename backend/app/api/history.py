@@ -1,3 +1,5 @@
+"""Recognition history: list, filter and delete detections (seq cursor for the Hub)."""
+
 from __future__ import annotations
 
 from datetime import datetime

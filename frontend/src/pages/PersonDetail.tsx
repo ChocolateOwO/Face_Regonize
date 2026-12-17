@@ -1,3 +1,4 @@
+// Participant page: photo, details, consent, voice profile and attendance.
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiDelete, apiGet, apiPostJson, fileUrl } from "../api/client";

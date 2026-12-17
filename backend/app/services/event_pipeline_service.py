@@ -19,9 +19,9 @@ shared FaceAnalysis session (Inference; also lock-protected in engine.py)
 and SQLite's single-writer model (DBCommit) — not a tunable, per the
 Continuous Processing Pipeline section.
 
-Every queue is bounded to the SAME max_inflight figure, so backpressure
-from a slow stage propagates upstream naturally — this IS the admission
-control, not a separate semaphore.
+Every queue is bounded; a shared admission semaphore additionally caps
+the total number of photos across ALL queues/workers. Completed items release
+their image buffers before returning the admission slot.
 
 Cancellation is cooperative: every worker checks the batch's existing
 _cancelled(batch_id) flag (the same one the sequential path already uses)
@@ -399,7 +399,7 @@ class EventPhotoPipeline:
 
     def _commit_worker(self, in_q: "queue.Queue", batch_storage_dir: str, done_event: threading.Event) -> None:
         """Hard single worker — SQLite has one writer; this is also the
-        ONLY place any of the 5 stages touches the database, so there is
+        only stage writing recognition results (other stages read), so there is
         exactly one place any counter is ever incremented."""
         with Session(self.engine) as session:
             batch = session.get(PhotoBatch, self.batch_id)
@@ -429,6 +429,16 @@ class EventPhotoPipeline:
                             logger.exception("Pipeline %s: could not record %s as failed", self.batch_id, item.filename)
                             session.rollback()
                 finally:
+                    # No later stage needs these buffers. Drop them before the
+                    # next admission, including traceback frames retaining pixels
+                    # after failures. Worker locals/diagnostics may retain the
+                    # work-item object; they must not retain a full image with it.
+                    item.img = None
+                    item.file_bytes = None
+                    item.finalized_bytes = None
+                    item.faces = []
+                    item.candidates = []
+                    item.error = None
                     # Release the admission slot ONLY once fully committed —
                     # this is what makes max_inflight a real global cap
                     # rather than a per-queue depth limit.
@@ -562,8 +572,7 @@ class EventPhotoPipeline:
             render_stage.start()
             commit_thread.start()
 
-            work_items = [PhotoWorkItem(index=i, source_item=src, filename=name) for i, src, name in items]
-            for wi in work_items:
+            for i, src, name in items:
                 if self._cancelled_now():
                     break  # stop admitting more; already-admitted items still drain through
                 acquired = False
@@ -576,7 +585,7 @@ class EventPhotoPipeline:
                 with self._in_flight_lock:
                     self._in_flight += 1
                     self.max_observed_in_flight = max(self.max_observed_in_flight, self._in_flight)
-                fetch_q.put(wi)
+                fetch_q.put(PhotoWorkItem(index=i, source_item=src, filename=name))
             for _ in range(p["fetch_workers"]):
                 fetch_q.put(_SENTINEL)
 

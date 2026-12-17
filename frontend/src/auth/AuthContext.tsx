@@ -1,3 +1,4 @@
+// Sign-in state: login, logout and the current username for the whole app.
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { apiPostJson } from "../api/client";
 import { endFileSession } from "./fileSession";

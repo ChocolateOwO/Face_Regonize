@@ -1,3 +1,5 @@
+"""FastAPI auth dependencies: current user, admin, station and machine (robot-hub) access."""
+
 from __future__ import annotations
 
 from fastapi import Depends, HTTPException, Request

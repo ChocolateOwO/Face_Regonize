@@ -1,3 +1,4 @@
+// Per-video rows of a video batch: progress, errors and tagged-video output.
 import { type MatchedPerson } from "./VideoMatchPreview";
 import { RenderStatus, type RenderRecord } from "./VideoRenderControls";
 export interface VideoSourceResult {

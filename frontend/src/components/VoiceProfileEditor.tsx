@@ -1,3 +1,4 @@
+// Edit a participant's title and spoken language for voice clients.
 import { useEffect, useState } from "react";
 import { apiPutJson } from "../api/client";
 import LanguageComboBox, { LANGUAGE_ERROR, isLanguageTag } from "./LanguageComboBox";

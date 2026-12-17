@@ -1,3 +1,4 @@
+// Kiosk recognition page: camera check-in and photo upload.
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { apiGet, apiPostForm, apiPostJson, ApiError } from "../api/client";

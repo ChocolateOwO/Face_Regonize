@@ -1,3 +1,4 @@
+// Tagged-video options (decoder/encoder, detector, audio) and render status buttons.
 import { useState } from "react";
 import { API_BASE, ApiError, apiDelete, apiPostJson } from "../api/client";
 import { Button } from "./ui";

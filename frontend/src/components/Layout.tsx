@@ -1,3 +1,4 @@
+// Page shell: sidebar menu, phone menu, language/help links and the security banner.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -70,6 +71,7 @@ function SecurityBanner({ isAdmin }: { isAdmin: boolean }) {
   return (
     <div className="mx-2 mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2" role="alert">
       <div className="text-xs font-semibold text-red-800">Security: public default {what}</div>
+      <div className="text-xs text-red-700 mt-1">It still works, but it is not safe. Change it before using Reconize on other computers.</div>
       <ol className="text-xs text-red-700 mt-1 list-decimal pl-4 space-y-0.5">
         {state.fix.map((step) => <li key={step}>{step}</li>)}
       </ol>
