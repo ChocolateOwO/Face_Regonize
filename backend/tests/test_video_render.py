@@ -348,19 +348,19 @@ class PlumbingTests(unittest.TestCase):
 # --------------------------------------------------------------------------- render core
 
 def ffmpeg(*args):
-    result = subprocess.run(["ffmpeg", "-y", "-v", "error", *args], capture_output=True, text=True)
+    result = subprocess.run(["ffmpeg", "-y", "-v", "error", *args], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert result.returncode == 0, result.stderr
 
 
 def frame_times(path):
     result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time", "-of", "json", str(path)],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     return [float(f["pts_time"]) for f in json.loads(result.stdout)["frames"]]
 
 
 def streams(path):
     result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name,width,height:format=duration", "-of", "json", str(path)],
-                            capture_output=True, text=True)
+                            capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     data = json.loads(result.stdout)
     return {s["codec_type"]: s for s in data["streams"]}, float(data["format"]["duration"])
 

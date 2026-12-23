@@ -591,7 +591,7 @@ class DriveBatchTests(unittest.TestCase):
         path = self.root / "synthetic-vfr.mkv"
         command = [executable, "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=96x96:rate=15:duration=3",
             "-vf", "setpts=PTS+if(gte(N\\,20)\\,3/TB\\,0)", "-fps_mode", "passthrough", "-c:v", "ffv1", "-y", str(path)]
-        result = subprocess.run(command, capture_output=True, timeout=20)
+        result = subprocess.run(command, capture_output=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         complete = path.read_bytes()
         for i, data in ((1, complete), (2, complete[:int(len(complete) * .65)])):

@@ -458,7 +458,7 @@ def free_port() -> int:
 
 
 def run(cmd, cwd):
-    out = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True)
+    out = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if out.returncode:
         raise RuntimeError(f"{cmd}: {out.stderr}")
     return out.stdout.strip()
@@ -531,7 +531,7 @@ class UpdaterEndToEndTests(unittest.TestCase):
         c.close()
         self.port = free_port()
         self.start_cmd = [sys.executable, str(self.repo / "backend" / "fake_backend.py"), str(self.port), str(self.repo), str(self.db)]
-        self.server = subprocess.Popen(self.start_cmd, cwd=str(self.repo / "backend"))
+        self.server = subprocess.Popen(self.start_cmd, cwd=str(self.repo / "backend"), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.addCleanup(self.kill_port)
         deadline = time.time() + 10
         while time.time() < deadline and not self.answering():
@@ -543,11 +543,11 @@ class UpdaterEndToEndTests(unittest.TestCase):
             return s.connect_ex(("127.0.0.1", self.port)) == 0
 
     def kill_port(self):
-        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True).stdout
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
         for line in out.splitlines():
             parts = line.split()
             if len(parts) >= 5 and parts[1].endswith(f":{self.port}") and "LISTEN" in parts[3].upper():
-                subprocess.run(["taskkill", "/PID", parts[-1], "/F", "/T"], capture_output=True)
+                subprocess.run(["taskkill", "/PID", parts[-1], "/F", "/T"], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def update(self, version, tree=None):
         runtime = self.case / "runtime"
@@ -564,7 +564,7 @@ class UpdaterEndToEndTests(unittest.TestCase):
         (runtime / "update_config.json").write_text(json.dumps(cfg), encoding="utf-8")
         shutil.copy2(UPDATER, runtime / "updater.py")
         proc = subprocess.run([sys.executable, str(runtime / "updater.py"), str(runtime / "update_config.json")],
-                              cwd=str(runtime), capture_output=True, text=True, timeout=300)
+                              cwd=str(runtime), capture_output=True, text=True, timeout=300, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         state = json.loads((runtime / "update_state.json").read_text(encoding="utf-8"))
         log = (runtime / "update.log").read_text(encoding="utf-8")
         return proc.returncode, state, log
@@ -656,7 +656,7 @@ class ReleaseToolTests(unittest.TestCase):
         run(["git", "commit", "-q", "-m", "r"], repo)
         run(["git", "tag", "v2.0.0"], repo)
         out = subprocess.run([sys.executable, str(repo / "tools" / "release" / "make_release_manifest.py"), "v2.0.0",
-                              "--out", str(tmp / "out"), "--repo", "o/r"], cwd=str(repo), capture_output=True, text=True)
+                              "--out", str(tmp / "out"), "--repo", "o/r"], cwd=str(repo), capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertEqual(out.returncode, 0, out.stderr)
         data = (tmp / "out" / "release-manifest.json").read_bytes()
         side = (tmp / "out" / "release-manifest.json.sha256").read_text(encoding="utf-8")
@@ -689,7 +689,7 @@ class ReleaseToolTests(unittest.TestCase):
         run(["git", "commit", "-q", "-m", "r"], repo)
         run(["git", "tag", "v2.0.1"], repo)
         out = subprocess.run([sys.executable, str(repo / "tools" / "release" / "make_release_manifest.py"), "v2.0.1",
-                              "--out", str(tmp / "out"), "--repo", "o/r"], cwd=str(repo), capture_output=True, text=True)
+                              "--out", str(tmp / "out"), "--repo", "o/r"], cwd=str(repo), capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertNotEqual(out.returncode, 0)
         self.assertIn("VERSION", out.stderr + out.stdout)
 

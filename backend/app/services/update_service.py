@@ -307,7 +307,7 @@ def git(*args: str, cwd: Path | None = None, timeout: int = 120) -> subprocess.C
         env=git_env(),
         capture_output=True,
         text=True,
-        timeout=timeout,
+        timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
     )
 
 
@@ -626,7 +626,7 @@ def _listen_address() -> tuple[str, int]:
     start.bat vs network mode, 8000 vs another port). Falls back to the
     updater's historical default."""
     try:
-        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=20).stdout
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout
     except (OSError, subprocess.SubprocessError):
         out = ""
     pid = str(os.getpid())

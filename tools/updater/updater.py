@@ -118,7 +118,7 @@ def run(cmd: list[str], cwd: Path | None = None, timeout: int = 900, env: dict |
         capture_output=True,
         text=True,
         timeout=timeout,
-        env=env or git_env(),
+        env=env or git_env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
     )
     if result.returncode != 0:
         log(f"  exit {result.returncode}: {redact(result.stderr.strip())[:800]}")
@@ -165,7 +165,7 @@ def pids_on_port(port: int | None = None) -> list[int]:
     port = port or BACKEND_PORT
     try:
         out = subprocess.run(
-            ["netstat", "-ano"], capture_output=True, text=True, timeout=30
+            ["netstat", "-ano"], capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return []
@@ -189,7 +189,7 @@ def stop_backend(timeout: int = 45) -> bool:
         return True
     for pid in pids:
         log(f"stopping backend pid {pid}")
-        subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"], capture_output=True, text=True, timeout=30)
+        subprocess.run(["taskkill", "/PID", str(pid), "/F", "/T"], capture_output=True, text=True, timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     deadline = time.time() + timeout
     while time.time() < deadline:

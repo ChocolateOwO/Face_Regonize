@@ -539,7 +539,7 @@ class VideoCase(unittest.TestCase):
         if gap:
             args += ["-vf", "setpts=PTS+if(gte(N\\,20)\\,3/TB\\,0)"]
         args += ["-fps_mode", "passthrough", "-c:v", "ffv1", "-y", str(path)]
-        result = subprocess.run(args, capture_output=True, timeout=20)
+        result = subprocess.run(args, capture_output=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         return path.read_bytes()
 

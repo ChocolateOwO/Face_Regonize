@@ -75,9 +75,9 @@ class InitEnvTests(unittest.TestCase):
         self.assertIn("ADMIN_PASSWORD: PUBLIC DEFAULT", out)
 
     def test_github_repo_comes_from_an_https_origin(self):
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         subprocess.run(["git", "-C", str(self.root), "remote", "add", "origin",
-                        "https://github.com/Owner/Reconize-App.git"], check=True)
+                        "https://github.com/Owner/Reconize-App.git"], check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         saved = init_env.ROOT
         init_env.ROOT = self.root
         try:
