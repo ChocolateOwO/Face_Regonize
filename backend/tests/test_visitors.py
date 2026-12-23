@@ -94,6 +94,11 @@ class VisitorTest(unittest.TestCase):
         self.assertIsNotNone(self.see(face(1), at=3))
         self.assertEqual(len(self.rows(Visitor)), 1)
 
+    def test_a_still_photo_needs_no_second_frame(self):
+        vs.save_settings(self.s, {"new_frames": 3})
+        self.assertIsNotNone(vs.observe(self.s, camera="photobooth", embedding=face(1), det_score=0.9,
+                                        face_px=200.0, person_id=None, now=T0, still=True))
+
     def test_old_frames_do_not_count(self):
         vs.save_settings(self.s, {"new_frames": 2})
         self.assertIsNone(self.see(face(1)))

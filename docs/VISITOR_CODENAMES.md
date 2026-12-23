@@ -33,6 +33,9 @@ codename only after `new_frames` (3) clear frames that match each other within
 codename then keeps learning until it has 5 different pictures. The registered
 name waits:
 
+(A photobooth or other single-photo caller sends `still=true` to `identify`, so
+one clear photo is enough.)
+
 - A frame counts for a person only if it scores at least `match_threshold` (0.45)
   and beats the second-best registration by `link_margin` (0.10).
 - `link_frames` (5) clear frames are needed, and 70% of recent frames must agree.
@@ -63,3 +66,13 @@ declined consent: let them play anyway.
 
 `POST /api/visitors/{codename}/reward` with `{"reward": "..."}` answers
 `allowed`, `warn` and `claims_before` under the replay policy.
+
+## Photobooth photos
+
+The photobooth apps are not changed. `backend/tools/tag_photos.py` reads the folder
+where the booth keeps its shots (`<data>/storage/captures/`), gives every face a
+codename, records the visit under `photobooth`, and writes `photo_tags.csv`
+(file, booth session, codenames). Turn tracking on first.
+
+    set FACES_PASSWORD=...
+    python backend/tools/tag_photos.py <booth data>/storage/captures --user admin --watch 10

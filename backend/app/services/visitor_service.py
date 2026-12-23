@@ -267,7 +267,8 @@ def crop_face(image, bbox):
 
 
 def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: float,
-            face_px: float, person_id: str | None, crop=None, now: datetime | None = None) -> str | None:
+            face_px: float, person_id: str | None, crop=None, now: datetime | None = None,
+            still: bool = False) -> str | None:
     """Record one face from a live camera. Returns the codename, or None."""
     cfg = get_settings(session)
     if not cfg["enabled"] or (person_id and declined(session, person_id)):
@@ -297,7 +298,7 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
             if not visitor:
                 if not good or (not person_id and score >= cfg["new_threshold"]):
                     return None  # poor picture, or too close to somebody to call new
-                if not person_id and not _confirmed(embedding, now, cfg):
+                if not (person_id or still) and not _confirmed(embedding, now, cfg):
                     return None  # not seen often enough yet
                 visitor = Visitor(codename=_new_codename(session), created_at=now)
                 score = 1.0

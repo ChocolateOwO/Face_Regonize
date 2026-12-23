@@ -72,6 +72,7 @@ def list_visitors(zone: str | None = None, limit: int = 200, session: Session = 
 @router.post("/identify")
 def identify(photo: UploadFile = File(..., description="JPEG, at most 2 MiB."),
              source: str = Form(..., description="Where the player is, e.g. game-jump or photobooth-1."),
+             still: bool = Form(False, description="One deliberate photo (photobooth), not a camera stream."),
              session: Session = Depends(get_session), user: User = Depends(get_api_client)):
     """For games and photobooths: /api/look plus a `codename` per face, and the
     visit is recorded under `source`. codename is null when tracking is off, the
@@ -86,7 +87,7 @@ def identify(photo: UploadFile = File(..., description="JPEG, at most 2 MiB."),
             bbox = [v / scale for v in face.bbox]
             out.append({"codename": visitor_service.observe(
                 session, camera=camera, embedding=face.embedding, det_score=face.det_score,
-                face_px=bbox[2] - bbox[0], person_id=match[0],
+                face_px=bbox[2] - bbox[0], person_id=match[0], still=still,
                 crop=visitor_service.crop_face(image, bbox))})
         return out
 

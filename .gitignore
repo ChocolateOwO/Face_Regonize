@@ -61,3 +61,6 @@ recordings/
 /backend/*.log
 # release-manifest output of tools/release/make_release_manifest.py
 dist-release/
+
+# face tags written by backend/tools/tag_photos.py
+photo_tags.csv
