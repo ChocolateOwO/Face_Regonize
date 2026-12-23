@@ -39,7 +39,8 @@ class VisitorTest(unittest.TestCase):
         SQLModel.metadata.create_all(engine)
         self.s = Session(engine)
         self.addCleanup(self.s.close)
-        vs.save_settings(self.s, {"enabled": True})
+        vs._pending.clear()
+        vs.save_settings(self.s, {"enabled": True, "new_frames": 1})
 
     def see(self, emb, at=0, person_id=None, camera="cam1", px=200.0):
         return vs.observe(self.s, camera=camera, embedding=emb, det_score=0.9, face_px=px,
@@ -84,6 +85,25 @@ class VisitorTest(unittest.TestCase):
         self.assertEqual(len(self.rows(Visitor)), 2)
         self.assertIsNone(self.see(face(1, mix=0.6)))  # 0.40: unsure
         self.assertEqual(len(self.rows(Visitor)), 2)
+
+    def test_new_face_needs_several_frames(self):
+        vs.save_settings(self.s, {"new_frames": 3})
+        self.assertIsNone(self.see(face(1)))
+        self.assertIsNone(self.see(face(2), at=1))  # a one-off bad frame
+        self.assertIsNone(self.see(face(1), at=2))
+        self.assertIsNotNone(self.see(face(1), at=3))
+        self.assertEqual(len(self.rows(Visitor)), 1)
+
+    def test_old_frames_do_not_count(self):
+        vs.save_settings(self.s, {"new_frames": 2})
+        self.assertIsNone(self.see(face(1)))
+        self.assertIsNone(self.see(face(1), at=60))
+        self.assertIsNotNone(self.see(face(1), at=61))
+
+    def test_new_codename_learns_several_pictures_at_once(self):
+        for at in range(8):
+            self.see(face(1, mix=0.0 if at % 2 == 0 else 0.3), at=at)
+        self.assertEqual(len(self.rows(VisitorSample)), 2)  # near-copies are skipped
 
     def test_small_face_does_not_create(self):
         self.assertIsNone(self.see(face(1), px=20))

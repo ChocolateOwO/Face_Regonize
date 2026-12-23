@@ -33,6 +33,7 @@ DEFAULTS = {
     "new_threshold": 0.35,     # below this it is somebody new; between = unsure, skipped
     "link_margin": 0.10,       # best registration must beat the second best by this
     "link_frames": 5,          # clear frames that must agree before a name is attached
+    "new_frames": 3,           # clear frames of an unknown face before it gets a codename
     "min_face_px": 80,
     "min_det_score": 0.65,
     "max_samples": 10,
@@ -56,6 +57,12 @@ _lock = threading.RLock()
 # In memory: a restart only means collecting the frames again.
 _votes: dict[str, deque] = {}
 AGREE = 0.7  # share of those frames that must name the same person
+
+# Unknown faces waiting for enough frames: [embedding, last seen, frames]. One blurred
+# or turned frame never comes back, so it never becomes a second codename.
+_pending: list[list] = []
+PENDING_SECONDS = 15
+EARLY_SAMPLES = 5  # keep learning at once until a new codename has this many pictures
 
 
 def get_settings(session: Session) -> dict:
@@ -180,6 +187,23 @@ def candidates(session: Session, visitors: list[Visitor]) -> dict[str, list[tupl
     return out
 
 
+def _confirmed(embedding: np.ndarray, now: datetime, cfg) -> bool:
+    """True once this unknown face has been seen in enough frames."""
+    if cfg["new_frames"] <= 1:
+        return True
+    _pending[:] = [p for p in _pending if now - p[1] <= timedelta(seconds=PENDING_SECONDS)]
+    unit = _unit(embedding)
+    for entry in _pending:
+        if float(entry[0] @ unit) >= cfg["match_threshold"]:
+            entry[0], entry[1], entry[2] = unit, now, entry[2] + 1
+            if entry[2] < cfg["new_frames"]:
+                return False
+            _pending.remove(entry)
+            return True
+    _pending.append([unit, now, 1])
+    return False
+
+
 def _new_codename(session: Session) -> str:
     while True:
         name = f"{secrets.choice(_WORDS_A)}-{secrets.choice(_WORDS_B)}-{secrets.randbelow(1000):03d}"
@@ -273,6 +297,8 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
             if not visitor:
                 if not good or (not person_id and score >= cfg["new_threshold"]):
                     return None  # poor picture, or too close to somebody to call new
+                if not person_id and not _confirmed(embedding, now, cfg):
+                    return None  # not seen often enough yet
                 visitor = Visitor(codename=_new_codename(session), created_at=now)
                 score = 1.0
         # The codename answers at once; the name waits until several frames agree.
@@ -287,9 +313,10 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
         session.add(visitor)
         session.flush()
         due = _touch_visit(session, visitor, camera, now, cfg)
-        has_sample = session.exec(select(VisitorSample.id)
-                                  .where(VisitorSample.visitor_id == visitor.id)).first()
-        if good and (not has_sample or (due and score >= cfg["learn_threshold"])):
+        held = len(session.exec(select(VisitorSample.id)
+                                .where(VisitorSample.visitor_id == visitor.id)).all())
+        early = held < min(EARLY_SAMPLES, cfg["max_samples"])
+        if good and (not held or ((due or early) and score >= cfg["learn_threshold"])):
             _add_sample(session, visitor, embedding, crop, det_score * min(face_px, 400) / 400, cfg)
         session.commit()
         return visitor.codename

@@ -27,7 +27,11 @@ The defaults stay. Not measured: live CCTV angles and distance.
 
 ## When a codename gets a name
 
-A codename answers on the first frame. The registered name waits:
+A face that is already known answers on the first frame. An unknown face gets a
+codename only after `new_frames` (3) clear frames that match each other within
+15 seconds, so one blurred or turned frame does not become a second person. A new
+codename then keeps learning until it has 5 different pictures. The registered
+name waits:
 
 - A frame counts for a person only if it scores at least `match_threshold` (0.45)
   and beats the second-best registration by `link_margin` (0.10).
