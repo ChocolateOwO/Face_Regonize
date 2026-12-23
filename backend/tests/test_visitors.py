@@ -57,6 +57,15 @@ class VisitorTest(unittest.TestCase):
         self.s.commit()
         return p.id
 
+    def test_deleted_pictures_leave_the_memory_copy(self):
+        first = self.see(face(1))
+        self.assertEqual(self.see(face(1), at=5), first)  # the copy is in memory now
+        vs._delete_visitor(self.s, self.rows(Visitor)[0])
+        self.s.commit()
+        self.see(face(2), at=10)  # same number of pictures as before, but not the same ones
+        self.assertNotEqual(self.see(face(1), at=20), first)
+        self.assertEqual(len(self.rows(Visitor)), 2)
+
     def test_off_by_default_setting(self):
         self.assertFalse(vs.DEFAULTS["enabled"])
 

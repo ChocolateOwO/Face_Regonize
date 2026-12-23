@@ -14,10 +14,11 @@ import shutil
 import threading
 from collections import Counter, deque
 from datetime import datetime, timedelta
+from weakref import WeakKeyDictionary
 
 import cv2
 import numpy as np
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from app.config import STORAGE_PATH
 from app.models.models import (ConsentRecord, Person, RewardClaim, Setting,
@@ -119,16 +120,42 @@ def _unit(v: np.ndarray) -> np.ndarray:
     return v / n if n else v
 
 
+def _matrix(blobs: list[bytes]) -> np.ndarray:
+    """Unit embeddings, one per row. In one pass: normalising row by row took
+    most of the time once thousands of pictures were held."""
+    m = np.frombuffer(b"".join(blobs), dtype=np.float32).reshape(len(blobs), -1)
+    n = np.linalg.norm(m, axis=1, keepdims=True)
+    return m / np.where(n == 0, 1, n)
+
+
+# Reading every kept picture for every face was most of the time once thousands
+# were held. Pictures are only ever added or deleted, never edited, so their
+# number and newest time say whether the copy in memory is still right.
+_samples: WeakKeyDictionary = WeakKeyDictionary()  # database -> (stamp, ids, rows, matrix)
+
+
+def _sample_matrix(session: Session):
+    stamp = tuple(session.exec(select(func.count(VisitorSample.id),
+                                      func.max(VisitorSample.created_at))).one())
+    database = session.get_bind()
+    held = _samples.get(database)
+    if not held or held[0] != stamp:
+        rows = session.exec(select(VisitorSample.visitor_id, VisitorSample.embedding)).all()
+        index: dict[str, int] = {}
+        which = np.array([index.setdefault(v, len(index)) for v, _ in rows], dtype=np.intp)
+        matrix = _matrix([blob for _, blob in rows]) if rows else None
+        held = _samples[database] = (stamp, list(index), which, matrix)
+    return held[1:]
+
+
 def _scores(session: Session, embedding: np.ndarray) -> dict[str, float]:
     """visitor_id -> best similarity over that visitor's pictures."""
-    rows = session.exec(select(VisitorSample.visitor_id, VisitorSample.embedding)).all()
-    if not rows:
+    ids, which, matrix = _sample_matrix(session)
+    if not ids:
         return {}
-    matrix = np.stack([_unit(_vec(blob)) for _, blob in rows])
-    best: dict[str, float] = {}
-    for (visitor_id, _), score in zip(rows, matrix @ _unit(embedding)):
-        best[visitor_id] = max(best.get(visitor_id, -1.0), float(score))
-    return best
+    best = np.full(len(ids), -1.0, dtype=np.float32)
+    np.maximum.at(best, which, matrix @ _unit(embedding))
+    return dict(zip(ids, best.tolist()))
 
 
 def _people(session: Session) -> tuple[list[str], np.ndarray]:
@@ -139,7 +166,7 @@ def _people(session: Session) -> tuple[list[str], np.ndarray]:
             if e and i not in out]
     if not rows:
         return [], np.zeros((0, 512), np.float32)
-    return [i for i, _ in rows], np.stack([_unit(_vec(e)) for _, e in rows])
+    return [i for i, _ in rows], _matrix([e for _, e in rows])
 
 
 def _ranked(people, embedding: np.ndarray, top: int = 2) -> list[tuple[str, float]]:

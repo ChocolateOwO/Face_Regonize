@@ -76,3 +76,25 @@ codename, records the visit under `photobooth`, and writes `photo_tags.csv`
 
     set FACES_PASSWORD=...
     python backend/tools/tag_photos.py <booth data>/storage/captures --user admin --watch 10
+
+## Speed (measured 2026-12-24, RTX 5070 Ti Laptop, throwaway data)
+
+Matching one face against every kept picture (5 per visitor, 126 registrations):
+
+| Codenames held | Before p50 | After p50 | After p95 |
+| --- | --- | --- | --- |
+| 100 | 10 ms | 9 ms | 12 ms |
+| 500 | 26 ms | 10 ms | 15 ms |
+| 2,000 | 104 ms | 30 ms | 40 ms |
+| 5,000 | 234 ms | 69 ms | 103 ms |
+
+`POST /api/visitors/identify`, real photos, 1,000 codenames held:
+
+| Clients at once | Photos/s | p50 | p95 | Refused (429) |
+| --- | --- | --- | --- | --- |
+| 1 | 10 | 93 ms | 150 ms | 0 of 30 |
+| 4 | 42 | 91 ms | 136 ms | 0 of 120 |
+| 8 | 46 | 173 ms | 208 ms | 3 of 240 |
+| 16 | 48 | 362 ms | 399 ms | 47 of 480 |
+
+GPU peak 71 %, 10.8 GB of 12 GB in use. A 429 is the server's normal "busy, retry" answer.
