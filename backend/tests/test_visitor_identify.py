@@ -47,7 +47,7 @@ class IdentifyTest(LookCase):
         self.assertFalse(out["kept"])
 
     def test_each_face_gets_its_own_codename_and_keeps_it(self):
-        visitor_service.save_settings(self.session, {"enabled": True})
+        visitor_service.save_settings(self.session, {"enabled": True, "new_frames": 1})
         small = DetectedFace(unit(300), (0, 0, 100, 100), 0.9)
         big = DetectedFace(unit(500), (200, 100, 500, 400), 0.9)
         self.faces = [small, big]  # the reply is sorted largest first
