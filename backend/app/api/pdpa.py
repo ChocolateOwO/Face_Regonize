@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
+from app.services import visitor_service
 from app.auth.deps import ADMIN_ROLE, get_current_user, get_station_user
 from app.database.db import get_session
 from app.models.models import ConsentRecord, Person, User
@@ -47,6 +48,8 @@ def record_consent(body: RecordConsentBody, session: Session = Depends(get_sessi
         record = ConsentRecord(person_id=person_id, choice=body.choice, source=body.source)
         session.add(record)
         created.append(record)
+        if body.choice == "declined":
+            visitor_service.forget_person(session, person_id)  # no history for them
     session.commit()
     return {"recorded": len(created)}
 

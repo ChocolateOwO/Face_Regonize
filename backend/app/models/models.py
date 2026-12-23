@@ -522,3 +522,44 @@ class NodeRecording(SQLModel, table=True):
     status: str = Field(default="recording")  # recording | completed | failed
     error: Optional[str] = None
     size_bytes: int = 0
+
+
+class Visitor(SQLModel, table=True):
+    """A face the live cameras have seen, under a codename, registered or not.
+    `person_id` is a reversible link to a Person; the codename never changes."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    codename: str = Field(unique=True, index=True)
+    person_id: Optional[str] = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=datetime.now)
+    last_seen_at: datetime = Field(default_factory=datetime.now)
+
+
+class VisitorSample(SQLModel, table=True):
+    """One of the few best face pictures kept to recognise a Visitor again."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    visitor_id: str = Field(foreign_key="visitor.id", index=True)
+    embedding: bytes  # float32[512]
+    image_path: str = Field(default="")  # under storage/visitors/
+    quality: float = 0.0
+    created_at: datetime = Field(default_factory=datetime.now)
+
+
+class VisitorVisit(SQLModel, table=True):
+    """A stretch of time one Visitor stayed in one zone."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    visitor_id: str = Field(foreign_key="visitor.id", index=True)
+    zone: str = Field(index=True)
+    cameras: list[str] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    started_at: datetime = Field(default_factory=datetime.now)
+    last_seen_at: datetime = Field(default_factory=datetime.now)
+    last_snapshot_at: datetime = Field(default_factory=datetime.now)
+
+
+class RewardClaim(SQLModel, table=True):
+    id: str = Field(default_factory=new_id, primary_key=True)
+    visitor_id: str = Field(foreign_key="visitor.id", index=True)
+    reward: str = Field(index=True)
+    claimed_at: datetime = Field(default_factory=datetime.now)

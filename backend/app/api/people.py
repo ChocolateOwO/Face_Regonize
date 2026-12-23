@@ -12,6 +12,7 @@ from app.database.db import get_session
 from app.face_recognition.engine import detect_faces
 from app.face_recognition.enrollment import EnrollmentFaceError, select_primary_enrollment_face
 from app.face_recognition.index import recognition_index
+from app.services import visitor_service
 from app.services.index_sync import apply_index_change
 from app.services.import_service import bump_high_water_if_greater, next_auto_id_start
 from app.models.models import Attendance, ConsentRecord, FaceDetection, Person, User
@@ -203,6 +204,7 @@ def create_person(
     # DB is already committed; if the index update fails, rebuild it from the
     # committed rows so RAM cannot silently disagree with the database.
     apply_index_change(session, lambda: recognition_index.upsert(person), what="create participant")
+    visitor_service.link_person(session, person.id)
     return _person_out(session, person)
 
 
@@ -328,6 +330,8 @@ def delete_all_people(session: Session = Depends(get_session), user: User = Depe
             session.delete(d)
     from app.services import identity_candidate_service
     identity_candidate_service.forget_person(session, None)
+    for linked in {p.id for p in people}:
+        visitor_service.forget_person(session, linked)
     for p in people:
         session.delete(p)
     session.commit()
@@ -346,6 +350,7 @@ def delete_person(person_id: str, session: Session = Depends(get_session), user:
         session.delete(a)
     from app.services import identity_candidate_service
     identity_candidate_service.forget_person(session, person_id)
+    visitor_service.forget_person(session, person_id)
     session.delete(p)
     session.commit()
     apply_index_change(session, lambda: recognition_index.remove(person_id), what="delete participant")

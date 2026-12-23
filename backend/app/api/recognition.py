@@ -14,6 +14,7 @@ from app.face_recognition.engine import bbox_to_str, detect_faces, get_active_pr
 from app.face_recognition.index import recognition_index
 from app.api.activities import get_current_activity_id
 from app.models.models import Activity, Attendance, FaceDetection, Upload, User
+from app.services import visitor_service
 from app.services import events_feed, live_scheduler, look_service, person_tags, settings_cache, storage_service
 from app.services.person_address import call_as_for
 
@@ -155,12 +156,29 @@ def _persist_recognition(file_bytes: bytes, filename: str, user_id: str, thresho
                     "call_as": addresses.get(person_id),
                     "tags": tags.get(person_id, []),
                 })
+    _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes)
     t_db = time.perf_counter()
     logger.info(
         "background persist: image_save=%.0fms db_write=%.0fms (both async — did not add to response latency)",
         (t_save - t0) * 1000,
         (t_db - t_save) * 1000,
     )
+
+
+def _record_visitors(file_bytes, camera, faces, matches, bboxes) -> None:
+    """Codename tracking (off by default). Never allowed to break a check-in."""
+    try:
+        with Session(engine) as session:
+            if not visitor_service.get_settings(session)["enabled"]:
+                return
+            image = storage_service.decode_image(file_bytes)
+            for face, match, bbox in zip(faces, matches, bboxes):
+                visitor_service.observe(
+                    session, camera=camera, embedding=face.embedding, det_score=face.det_score,
+                    face_px=bbox[2] - bbox[0], person_id=match[0],
+                    crop=visitor_service.crop_face(image, bbox))
+    except Exception:  # noqa: BLE001
+        logger.exception("visitor tracking failed")
 
 
 def run_recognition(

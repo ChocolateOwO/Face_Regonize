@@ -31,7 +31,7 @@ from app.face_recognition.engine import detect_faces
 from app.face_recognition.enrollment import EnrollmentFaceError, select_primary_enrollment_face
 from app.face_recognition.index import recognition_index
 from app.models.models import ConsentRecord, ImportJob, ImportRow, Person
-from app.services import person_tags, storage_service
+from app.services import person_tags, storage_service, visitor_service
 from app.services.google_drive_service import GoogleDriveError, download_public_file, is_google_drive_url
 from app.services.index_sync import IndexResyncFailed, apply_index_change
 
@@ -739,6 +739,8 @@ def _record_registration_consent(session: Session, person_id: str, consent: str 
         return "unchanged"
 
     session.add(ConsentRecord(person_id=person_id, choice=consent, source="registration"))
+    if consent == "declined":
+        visitor_service.forget_person(session, person_id)
     session.commit()
     return "recorded" if latest_registration is None else "updated"
 
@@ -915,6 +917,8 @@ def run_import_job(import_id: str, duplicate_strategy: str, tags_mode: str | Non
                     session.add(row)
                     session.add(job)
                     session.commit()
+
+                visitor_service.link_person(session, (existing or person).id)
 
             except Exception as e:  # noqa: BLE001 — surface any failure as a row-level error, keep the job alive
                 row.status = "error"

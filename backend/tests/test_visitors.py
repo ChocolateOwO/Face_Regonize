@@ -1,0 +1,133 @@
+"""Codename tracking: visits, learning, linking, consent, rewards, deletion."""
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
+
+from app.models.models import (ConsentRecord, Person, Visitor, VisitorSample,  # noqa: E402
+                               VisitorVisit)
+from app.services import visitor_service as vs  # noqa: E402
+
+
+def face(axis, mix=0.0):
+    """A unit vector; `mix` tilts it toward another axis (similarity = 1 - mix)."""
+    v = np.zeros(512, dtype=np.float32)
+    v[axis] = 1 - mix
+    v[500] = float(np.sqrt(1 - (1 - mix) ** 2))
+    return v
+
+
+T0 = datetime(2026, 1, 1, 10, 0, 0)
+
+
+class VisitorTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        patch = mock.patch.object(vs, "STORAGE_PATH", Path(tmp.name))
+        patch.start()
+        self.addCleanup(patch.stop)
+        engine = create_engine("sqlite://")
+        SQLModel.metadata.create_all(engine)
+        self.s = Session(engine)
+        self.addCleanup(self.s.close)
+        vs.save_settings(self.s, {"enabled": True})
+
+    def see(self, emb, at=0, person_id=None, camera="cam1", px=200.0):
+        return vs.observe(self.s, camera=camera, embedding=emb, det_score=0.9, face_px=px,
+                          person_id=person_id, crop=np.zeros((50, 50, 3), np.uint8),
+                          now=T0 + timedelta(seconds=at))
+
+    def rows(self, model):
+        return self.s.exec(select(model)).all()
+
+    def person(self, emb):
+        p = Person(participant_id="P1", first_name="Som", last_name="Chai", image_path="x",
+                   embedding=emb.tobytes())
+        self.s.add(p)
+        self.s.commit()
+        return p.id
+
+    def test_off_by_default_setting(self):
+        self.assertFalse(vs.DEFAULTS["enabled"])
+
+    def test_same_face_keeps_codename_and_one_visit(self):
+        first = self.see(face(1))
+        self.assertEqual(first, self.see(face(1), at=10))
+        self.assertEqual(len(self.rows(VisitorVisit)), 1)
+        self.assertEqual(len(self.rows(VisitorSample)), 1)
+
+    def test_return_after_gap_is_new_visit(self):
+        self.see(face(1))
+        self.see(face(1), at=1000)
+        self.assertEqual(len(self.rows(Visitor)), 1)
+        self.assertEqual(len(self.rows(VisitorVisit)), 2)
+
+    def test_zone_joins_cameras(self):
+        vs.save_settings(self.s, {"zones": {"cam1": "hall", "cam2": "hall"}})
+        self.see(face(1))
+        self.see(face(1), at=5, camera="cam2")
+        visit, = self.rows(VisitorVisit)
+        self.assertEqual(visit.cameras, ["cam1", "cam2"])
+
+    def test_different_face_and_unsure_face(self):
+        self.see(face(1))
+        self.see(face(2))
+        self.assertEqual(len(self.rows(Visitor)), 2)
+        self.assertIsNone(self.see(face(1, mix=0.6)))  # 0.40: unsure
+        self.assertEqual(len(self.rows(Visitor)), 2)
+
+    def test_small_face_does_not_create(self):
+        self.assertIsNone(self.see(face(1), px=20))
+
+    def test_registration_links_history(self):
+        name = self.see(face(1))
+        pid = self.person(face(1))
+        self.assertEqual(vs.link_person(self.s, pid), [name])
+        self.assertEqual(name, self.see(face(1), at=20, person_id=pid))
+
+    def test_weak_match_does_not_take_over_codename(self):
+        name = self.see(face(1))
+        pid = self.person(face(3))
+        self.assertNotEqual(name, self.see(face(1, mix=0.5), person_id=pid))
+
+    def test_declined_is_not_stored(self):
+        pid = self.person(face(1))
+        self.s.add(ConsentRecord(person_id=pid, choice="declined", source="kiosk"))
+        self.s.commit()
+        self.assertIsNone(self.see(face(1), person_id=pid))
+        self.assertEqual(self.rows(Visitor), [])
+
+    def test_reward_policies(self):
+        self.see(face(1))
+        visitor, = self.rows(Visitor)
+        self.assertFalse(vs.claim_reward(self.s, visitor, "prize")["warn"])
+        self.assertTrue(vs.claim_reward(self.s, visitor, "prize")["warn"])
+        vs.save_settings(self.s, {"reward_policy": "block", "reward_limit": 3})
+        self.assertTrue(vs.claim_reward(self.s, visitor, "prize")["allowed"])
+        self.assertFalse(vs.claim_reward(self.s, visitor, "prize")["allowed"])
+
+    def test_purge_only_when_set(self):
+        self.see(face(1))
+        later = T0 + timedelta(days=40)
+        self.assertEqual(vs.purge(self.s, now=later), 0)
+        vs.save_settings(self.s, {"retention_days": 30})
+        self.assertEqual(vs.purge(self.s, now=later), 1)
+        self.assertEqual(self.rows(VisitorSample), [])
+
+    def test_bad_settings_refused(self):
+        for bad in ({"new_threshold": 0.9}, {"reward_policy": "x"}, {"nope": 1}):
+            with self.assertRaises(ValueError):
+                vs.save_settings(self.s, bad)
+
+
+if __name__ == "__main__":
+    unittest.main()
