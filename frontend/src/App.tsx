@@ -24,6 +24,7 @@ import LocalVideoExperiment from "./pages/LocalVideoExperiment";
 import PhotoBatchDetail from "./pages/PhotoBatchDetail";
 import Privacy from "./pages/Privacy";
 import NotFound from "./pages/NotFound";
+import Visitors from "./pages/Visitors";
 
 function LoginRoute() {
   const { username } = useAuth();
@@ -48,6 +49,7 @@ function AppRoutes() {
                 <Route path="/people/:id" element={<PersonDetail />} />
                 <Route path="/recognition" element={<Recognition />} />
                 <Route path="/attendees" element={<Attendees />} />
+                <Route path="/visitors" element={<Visitors />} />
                 <Route path="/activities" element={<Activities />} />
                 {/* The one user-facing camera-monitoring feature: local
                     multi-camera CCTV live view with recognition, per-camera

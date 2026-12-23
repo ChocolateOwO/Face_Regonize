@@ -10,6 +10,7 @@ const NAV: { to: string; label: string; icon: string; adminOnly?: boolean }[] = 
   { to: "/people", label: "People", icon: "👥" },
   { to: "/recognition", label: "Face Recognition", icon: "🔍" },
   { to: "/attendees", label: "Attendees", icon: "✅" },
+  { to: "/visitors", label: "Visitors", icon: "🧭" },
   { to: "/activities", label: "Activities", icon: "🎪" },
   { to: "/cctv", label: "CCTV", icon: "📡" },
   { to: "/local-video-experiment", label: "Local Video Experiment", icon: "🎬", adminOnly: true },
