@@ -3,7 +3,7 @@ visits per camera zone, a reversible link to a registered Person, and reward
 limits. Off until `enabled` is set. A participant whose latest consent choice
 is "declined" gets no pictures and no visit history.
 
-The match thresholds are starting values and have not been measured yet.
+Threshold measurements: docs/VISITOR_CODENAMES.md.
 """
 from __future__ import annotations
 
