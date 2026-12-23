@@ -129,6 +129,7 @@ class _ListCache:
         self.done = threading.Event()
         self.good: list[dict] | None = None
         self.good_at = 0.0
+        self.good_seq = 0  # counts good lists; the clock is too coarse on Windows to order them
         self.error = ""
         self.fetches = 0  # Hub list requests started (tests, diagnostics)
 
@@ -147,6 +148,7 @@ class _ListCache:
             if self.base == base:
                 if cameras is not None:
                     self.good, self.good_at, self.error = cameras, time.monotonic(), ""
+                    self.good_seq += 1
                 else:
                     self.error = error
             self.fetch = None
@@ -157,7 +159,7 @@ class _ListCache:
         with self.lock:
             if self.base != base:  # another Hub address: its old list does not apply
                 self.base, self.good, self.good_at, self.error = base, None, 0.0, ""
-            asked_at = time.monotonic()
+            asked_seq = self.good_seq
             if self.fetch is None:
                 self.done = threading.Event()
                 self.fetch = threading.Thread(target=self._run, args=(base, get), name="hub-camera-list", daemon=True)
@@ -166,7 +168,7 @@ class _ListCache:
             done = self.done
         done.wait(wait)
         with self.lock:
-            if self.good is not None and self.good_at >= asked_at:
+            if self.good is not None and self.good_seq > asked_seq:
                 return {"cameras": [dict(c) for c in self.good], "reason": "", "stale": False,
                         "age_seconds": 0.0, "pending": False}
             pending = self.fetch is not None
