@@ -94,10 +94,48 @@ class VisitorTest(unittest.TestCase):
         self.assertEqual(vs.link_person(self.s, pid), [name])
         self.assertEqual(name, self.see(face(1), at=20, person_id=pid))
 
-    def test_weak_match_does_not_take_over_codename(self):
-        name = self.see(face(1))
+    def test_weak_match_never_names_a_codename(self):
+        self.see(face(1))
         pid = self.person(face(3))
-        self.assertNotEqual(name, self.see(face(1, mix=0.5), person_id=pid))
+        for at in range(1, 8):
+            self.see(face(1, mix=0.5), at=at, person_id=pid)  # their index says pid
+        self.assertEqual([v.person_id for v in self.rows(Visitor)], [None])
+
+    def test_name_waits_for_several_frames(self):
+        pid = self.person(face(1))
+        name = self.see(face(1), person_id=pid)  # codename at once
+        visitor, = self.rows(Visitor)
+        self.assertIsNone(visitor.person_id)
+        for at in range(1, 5):
+            self.assertEqual(name, self.see(face(1), at=at, person_id=pid))
+        self.assertEqual(self.rows(Visitor)[0].person_id, pid)
+
+    def test_two_close_registrations_are_nobody(self):
+        one = face(1)
+        two = face(1, mix=0.05)  # 0.95 alike: the same face registered twice
+        pid = self.person(one)
+        self.s.add(Person(participant_id="P2", first_name="Som", last_name="Ying", image_path="x",
+                          embedding=two.tobytes()))
+        self.s.commit()
+        for at in range(12):
+            self.see(one, at=at, person_id=pid)
+        visitor, = self.rows(Visitor)
+        self.assertIsNone(visitor.person_id)
+        near = vs.candidates(self.s, [visitor])[visitor.id]
+        self.assertEqual(len(near), 2)  # staff choose
+
+    def test_staff_unlink_stays_unlinked(self):
+        pid = self.person(face(1))
+        for at in range(6):
+            self.see(face(1), at=at)
+        visitor, = self.rows(Visitor)
+        self.assertEqual(visitor.person_id, pid)
+        visitor.person_id, visitor.staff_only = None, True
+        self.s.add(visitor)
+        self.s.commit()
+        for at in range(6, 18):
+            self.see(face(1), at=at, person_id=pid)
+        self.assertIsNone(self.rows(Visitor)[0].person_id)
 
     def test_declined_is_not_stored(self):
         pid = self.person(face(1))

@@ -25,6 +25,29 @@ person, all of them belonging to 5 registered people.
 
 The defaults stay. Not measured: live CCTV angles and distance.
 
+## When a codename gets a name
+
+A codename answers on the first frame. The registered name waits:
+
+- A frame counts for a person only if it scores at least `match_threshold` (0.45)
+  and beats the second-best registration by `link_margin` (0.10).
+- `link_frames` (5) clear frames are needed, and 70% of recent frames must agree.
+- One codename links to at most one registration. Close scores stay unlinked and
+  the Visitors page offers the two nearest names for staff to pick.
+- Staff link or unlink is final; nothing relinks it automatically.
+
+Checked by the owner on 2026-12-23: the pairs at 0.45 and above were correct;
+0.35 was a wrong person, 0.39 a right one, and one photobooth face scored
+0.36 / 0.37 against two different registrations (both rejected by the margin;
+those two registrations score only 0.30 against each other).
+
+Replayed on the same photobooth sets with these rules: 114 codenames, 4 named
+automatically (all inside the owner-checked set), 4 left for staff with a
+candidate. Margin 0.05 to 0.15 and 3 or 5 frames gave the same counts.
+`observe` took 7 ms median, 10 ms at the 95th percentile, per face, on top of
+detection (126 registrations, this PC). Live camera delay is not measured.
+One pair of registrations scores 0.75: possibly the same person registered twice.
+
 ## For games and photobooths
 
 `POST /api/visitors/identify` (form fields `photo` JPEG up to 2 MiB, `source`

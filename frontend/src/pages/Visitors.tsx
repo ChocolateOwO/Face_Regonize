@@ -13,6 +13,7 @@ interface Visitor {
   codename: string;
   name: string | null;
   person_id: string | null;
+  candidates: { person_id: string; name: string; score: number }[];
   present: boolean;
   last_seen_at: string;
   visits: Visit[];
@@ -178,6 +179,16 @@ export default function Visitors() {
     }
   }
 
+  async function link(codename: string, personId: string, name: string) {
+    if (!confirm(`Is ${codename} really ${name}?`)) return;
+    try {
+      await apiPostJson(`/api/visitors/${encodeURIComponent(codename)}/link`, { person_id: personId });
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not link");
+    }
+  }
+
   return (
     <div>
       <PageHeader title="Visitors" subtitle="Faces seen by the live cameras, by codename and zone" />
@@ -221,6 +232,20 @@ export default function Visitors() {
                       ))}
                     </ul>
                   </details>
+                  {isAdmin && v.candidates.length > 0 && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-600">
+                      Not sure who. Staff can pick:
+                      {v.candidates.map((c) => (
+                        <button
+                          key={c.person_id}
+                          onClick={() => link(v.codename, c.person_id, c.name)}
+                          className="min-h-8 rounded-lg border border-gray-300 px-2 hover:bg-gray-50 break-words"
+                        >
+                          {c.name} ({c.score.toFixed(2)})
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {isAdmin && v.person_id && (
                     <button onClick={() => unlink(v.codename)} className="text-xs text-gray-500 hover:underline mt-1">
                       Wrong person? Unlink

@@ -23,12 +23,18 @@ def _get(session: Session, codename: str) -> Visitor:
     return visitor
 
 
-def _out(session: Session, v: Visitor, present_after: datetime) -> dict:
+def _full_name(person: Person) -> str:
+    return f"{person.first_name} {person.last_name}".strip()
+
+
+def _out(session: Session, v: Visitor, present_after: datetime, near=()) -> dict:
     person = session.get(Person, v.person_id) if v.person_id else None
     visits = session.exec(select(VisitorVisit).where(VisitorVisit.visitor_id == v.id)
                           .order_by(VisitorVisit.started_at)).all()
     return {"codename": v.codename,
-            "name": f"{person.first_name} {person.last_name}".strip() if person else None,
+            "name": _full_name(person) if person else None,
+            "candidates": [{"person_id": i, "name": _full_name(session.get(Person, i)),
+                            "score": round(score, 2)} for i, score in near],
             "person_id": v.person_id,
             "present": v.last_seen_at >= present_after,
             "last_seen_at": v.last_seen_at.isoformat(),
@@ -59,7 +65,8 @@ def list_visitors(zone: str | None = None, limit: int = 200, session: Session = 
     if zone:
         stmt = stmt.where(Visitor.id.in_(select(VisitorVisit.visitor_id).where(VisitorVisit.zone == zone)))
     rows = session.exec(stmt.limit(max(1, min(limit, 1000)))).all()
-    return [_out(session, v, after) for v in rows]
+    near = visitor_service.candidates(session, rows)
+    return [_out(session, v, after, near.get(v.id, ())) for v in rows]
 
 
 @router.post("/identify")
@@ -112,6 +119,7 @@ def link(codename: str, person_id: str = Body(..., embed=True), session: Session
     if visitor_service.declined(session, person_id):
         raise HTTPException(409, "This participant declined consent")
     visitor.person_id = person_id
+    visitor.staff_only = True
     session.add(visitor)
     session.commit()
     return {"linked": True}
@@ -121,6 +129,7 @@ def link(codename: str, person_id: str = Body(..., embed=True), session: Session
 def unlink(codename: str, session: Session = Depends(get_session), user: User = Depends(require_admin)):
     visitor = _get(session, codename)
     visitor.person_id = None
+    visitor.staff_only = True
     session.add(visitor)
     session.commit()
     return {"linked": False}

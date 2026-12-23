@@ -12,6 +12,7 @@ import logging
 import secrets
 import shutil
 import threading
+from collections import Counter, deque
 from datetime import datetime, timedelta
 
 import cv2
@@ -30,6 +31,8 @@ DEFAULTS = {
     "match_threshold": 0.45,   # same person
     "learn_threshold": 0.55,   # sure enough to keep another picture, or to link
     "new_threshold": 0.35,     # below this it is somebody new; between = unsure, skipped
+    "link_margin": 0.10,       # best registration must beat the second best by this
+    "link_frames": 5,          # clear frames that must agree before a name is attached
     "min_face_px": 80,
     "min_det_score": 0.65,
     "max_samples": 10,
@@ -49,6 +52,10 @@ _WORDS_B = ("Otter", "Tiger", "Panda", "Falcon", "Dolphin", "Koala", "Lynx", "He
             "Gecko", "Bison", "Raven", "Seal", "Fox", "Ibis", "Yak", "Orca")
 
 _lock = threading.RLock()
+# visitor_id -> the registration each recent clear frame pointed at ("" = none clearly).
+# In memory: a restart only means collecting the frames again.
+_votes: dict[str, deque] = {}
+AGREE = 0.7  # share of those frames that must name the same person
 
 
 def get_settings(session: Session) -> dict:
@@ -115,6 +122,62 @@ def _scores(session: Session, embedding: np.ndarray) -> dict[str, float]:
     for (visitor_id, _), score in zip(rows, matrix @ _unit(embedding)):
         best[visitor_id] = max(best.get(visitor_id, -1.0), float(score))
     return best
+
+
+def _people(session: Session) -> tuple[list[str], np.ndarray]:
+    """Every registration that may be named: (person ids, unit embeddings)."""
+    out = set(session.exec(select(ConsentRecord.person_id)
+                           .where(ConsentRecord.choice == "declined")).all())
+    rows = [(i, e) for i, e in session.exec(select(Person.id, Person.embedding)).all()
+            if e and i not in out]
+    if not rows:
+        return [], np.zeros((0, 512), np.float32)
+    return [i for i, _ in rows], np.stack([_unit(_vec(e)) for _, e in rows])
+
+
+def _ranked(people, embedding: np.ndarray, top: int = 2) -> list[tuple[str, float]]:
+    ids, matrix = people
+    if not ids:
+        return []
+    scores = matrix @ _unit(embedding)
+    return [(ids[i], float(scores[i])) for i in np.argsort(-scores)[:top]]
+
+
+def _clear(people, embedding: np.ndarray, cfg: dict) -> str:
+    """The one registration this picture clearly shows, else "". Two close
+    scores are nobody: one face is at most one person."""
+    best = _ranked(people, embedding)
+    if not best or best[0][1] < cfg["match_threshold"]:
+        return ""
+    if len(best) > 1 and best[0][1] - best[1][1] < cfg["link_margin"]:
+        return ""
+    return best[0][0]
+
+
+def _agreed(votes, needed: int) -> str:
+    if len(votes) < needed:
+        return ""
+    name, count = Counter(votes).most_common(1)[0]
+    return name if count >= AGREE * len(votes) else ""
+
+
+def candidates(session: Session, visitors: list[Visitor]) -> dict[str, list[tuple[str, float]]]:
+    """For staff: the likeliest registrations of each codename nobody is linked to."""
+    cfg = get_settings(session)
+    people = _people(session)
+    out: dict[str, list[tuple[str, float]]] = {}
+    for v in visitors:
+        if v.person_id or not people[0]:
+            continue
+        best: dict[str, float] = {}
+        for blob in session.exec(select(VisitorSample.embedding)
+                                 .where(VisitorSample.visitor_id == v.id)).all():
+            for person_id, score in _ranked(people, _vec(blob)):
+                best[person_id] = max(best.get(person_id, -1.0), score)
+        near = sorted(best.items(), key=lambda x: -x[1])[:2]
+        if near and near[0][1] >= cfg["new_threshold"]:
+            out[v.id] = near
+    return out
 
 
 def _new_codename(session: Session) -> str:
@@ -189,32 +252,37 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
     good = face_px >= cfg["min_face_px"] and det_score >= cfg["min_det_score"]
     with _lock:
         visitor, score = None, 0.0
+        people = _people(session)
+        seen_as = _clear(people, embedding, cfg)
+        if person_id and seen_as != person_id:
+            person_id = None  # their index named somebody, but not clearly enough to act on
         if person_id:
             visitor = session.exec(select(Visitor).where(Visitor.person_id == person_id)
                                    .order_by(Visitor.created_at)).first()
-            if not visitor:
-                link_person(session, person_id, cfg=cfg)
-                visitor = session.exec(select(Visitor).where(Visitor.person_id == person_id)
-                                       .order_by(Visitor.created_at)).first()
-            score = 1.0  # the registered index already named them
+            if visitor:
+                score = 1.0  # already theirs, and this frame clearly shows them
         if not visitor:
             scores = _scores(session, embedding)
             if scores:
                 best_id = max(scores, key=scores.get)
                 score = scores[best_id]
-                # a registered person only takes over a codename on a strong match
-                if score >= cfg["learn_threshold" if person_id else "match_threshold"]:
+                if score >= cfg["match_threshold"]:
                     visitor = session.get(Visitor, best_id)
-            if visitor and person_id:
-                if visitor.person_id and visitor.person_id != person_id:
-                    visitor = None  # belongs to somebody else; do not mix two people
-                else:
-                    visitor.person_id = person_id
+            if visitor and person_id and visitor.person_id and visitor.person_id != person_id:
+                visitor = None  # belongs to somebody else; do not mix two people
             if not visitor:
                 if not good or (not person_id and score >= cfg["new_threshold"]):
                     return None  # poor picture, or too close to somebody to call new
-                visitor = Visitor(codename=_new_codename(session), person_id=person_id, created_at=now)
+                visitor = Visitor(codename=_new_codename(session), created_at=now)
                 score = 1.0
+        # The codename answers at once; the name waits until several frames agree.
+        if good and not visitor.person_id and not visitor.staff_only:
+            votes = _votes.setdefault(visitor.id, deque(maxlen=2 * cfg["link_frames"]))
+            votes.append(seen_as)
+            agreed = _agreed(votes, cfg["link_frames"])
+            if agreed:
+                visitor.person_id = agreed
+                _votes.pop(visitor.id, None)
         visitor.last_seen_at = now
         session.add(visitor)
         session.flush()
@@ -236,9 +304,15 @@ def link_person(session: Session, person_id: str, cfg: dict | None = None) -> li
         return []
     linked = []
     with _lock:
+        people = _people(session)
         for visitor_id, score in _scores(session, _vec(person.embedding)).items():
             visitor = session.get(Visitor, visitor_id)
-            if score >= cfg["learn_threshold"] and visitor and not visitor.person_id:
+            if score < cfg["learn_threshold"] or not visitor or visitor.person_id or visitor.staff_only:
+                continue
+            # every kept picture has its say, against every registration
+            votes = [_clear(people, _vec(blob), cfg) for blob in session.exec(
+                select(VisitorSample.embedding).where(VisitorSample.visitor_id == visitor_id)).all()]
+            if _agreed(votes, 1) == person_id:
                 visitor.person_id = person_id
                 session.add(visitor)
                 linked.append(visitor.codename)
@@ -264,6 +338,7 @@ def claim_reward(session: Session, visitor: Visitor, reward: str) -> dict:
 
 
 def _delete_visitor(session: Session, visitor: Visitor) -> None:
+    _votes.pop(visitor.id, None)
     for model in (VisitorSample, VisitorVisit, RewardClaim):
         for row in session.exec(select(model).where(model.visitor_id == visitor.id)).all():
             session.delete(row)

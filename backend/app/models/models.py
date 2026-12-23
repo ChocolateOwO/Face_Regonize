@@ -531,6 +531,7 @@ class Visitor(SQLModel, table=True):
     id: str = Field(default_factory=new_id, primary_key=True)
     codename: str = Field(unique=True, index=True)
     person_id: Optional[str] = Field(default=None, index=True)
+    staff_only: bool = False  # staff linked or unlinked it: never link it automatically again
     created_at: datetime = Field(default_factory=datetime.now)
     last_seen_at: datetime = Field(default_factory=datetime.now)
 
