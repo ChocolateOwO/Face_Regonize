@@ -52,6 +52,7 @@ app.add_middleware(
 app.add_middleware(look_api.LookBodyLimit)
 # The same cap for POST /api/look/batch, sized for MAX_BATCH frames.
 app.add_middleware(look_api.LookBodyLimit, limit=look_service_limits.MAX_BATCH_BODY_BYTES, path=look_api.LOOK_BATCH_PATH)
+app.add_middleware(look_api.LookBodyLimit, path="/api/visitors/identify")
 
 
 @app.exception_handler(look_api.LookBusy)

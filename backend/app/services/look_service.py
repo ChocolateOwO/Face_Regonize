@@ -191,7 +191,9 @@ def _addresses(matches_lists) -> dict:
         return address_for(session, matched_ids)
 
 
-def look(data: bytes, source: str | None = None, user_id: str | None = None) -> dict:
+def look(data: bytes, source: str | None = None, user_id: str | None = None, on_faces=None) -> dict:
+    """on_faces(image, faces, matches, scale) runs after matching, outside the
+    live turn, and returns one dict per face to merge into that face."""
     started = time.perf_counter()
     w, h = _check_jpeg(data)
     if not engine.is_ready():
@@ -229,6 +231,11 @@ def look(data: bytes, source: str | None = None, user_id: str | None = None) -> 
         _release()
 
     faces_out = _faces_out(faces, matches, _addresses([matches]), scale, w, h)
+    if on_faces and faces:
+        # _faces_out sorts largest first, so look each extra up by its box
+        for extra, face in zip(on_faces(img, faces, matches, scale), faces):
+            box = _box(face.bbox, scale, w, h)
+            next(f for f in faces_out if f["box"] == box).update(extra)
     took_ms = round((time.perf_counter() - started) * 1000, 1)
     live_scheduler.look_stats.ok(wait_ms, took_ms)
     return {"image": {"w": int(w), "h": int(h)},

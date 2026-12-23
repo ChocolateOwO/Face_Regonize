@@ -24,3 +24,15 @@ person, all of them belonging to 5 registered people.
 | 0.35 / 0.45 / 0.25 | 93 | 107 | 2 | 2 of 35 |
 
 The defaults stay. Not measured: live CCTV angles and distance.
+
+## For games and photobooths
+
+`POST /api/visitors/identify` (form fields `photo` JPEG up to 2 MiB, `source`
+such as `game-jump`; a signed-in or machine-account bearer token) answers like
+`/api/look` with a `codename` on every face, and records the visit under
+`source`. Show `codename` when a face has no `name`. A null codename means
+tracking is off, the picture is too poor to name somebody new, or the person
+declined consent: let them play anyway.
+
+`POST /api/visitors/{codename}/reward` with `{"reward": "..."}` answers
+`allowed`, `warn` and `claims_before` under the replay policy.

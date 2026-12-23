@@ -3,15 +3,15 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
-from app.auth.deps import get_current_user, require_admin
+from app.auth.deps import get_api_client, get_current_user, require_admin
 from app.config import STORAGE_PATH
 from app.database.db import get_session
 from app.models.models import Person, User, Visitor, VisitorSample, VisitorVisit
-from app.services import visitor_service
+from app.services import look_service, visitor_service
 
 router = APIRouter(prefix="/api/visitors", tags=["visitors"])
 
@@ -62,6 +62,36 @@ def list_visitors(zone: str | None = None, limit: int = 200, session: Session = 
     return [_out(session, v, after) for v in rows]
 
 
+@router.post("/identify")
+def identify(photo: UploadFile = File(..., description="JPEG, at most 2 MiB."),
+             source: str = Form(..., description="Where the player is, e.g. game-jump or photobooth-1."),
+             session: Session = Depends(get_session), user: User = Depends(get_api_client)):
+    """For games and photobooths: /api/look plus a `codename` per face, and the
+    visit is recorded under `source`. codename is null when tracking is off, the
+    picture is too poor to name somebody new, or the person declined consent."""
+    camera = look_service.clean_source(source)
+    if not camera:
+        raise HTTPException(422, "source is required")
+
+    def codenames(image, faces, matches, scale):
+        out = []
+        for face, match in zip(faces, matches):
+            bbox = [v / scale for v in face.bbox]
+            out.append({"codename": visitor_service.observe(
+                session, camera=camera, embedding=face.embedding, det_score=face.det_score,
+                face_px=bbox[2] - bbox[0], person_id=match[0],
+                crop=visitor_service.crop_face(image, bbox))})
+        return out
+
+    data = photo.file.read(look_service.MAX_PHOTO_BYTES + 1)
+    try:
+        result = look_service.look(data, source=source, user_id=user.id, on_faces=codenames)
+    except look_service.LookError as exc:
+        raise HTTPException(exc.status, exc.detail, headers=exc.headers) from exc
+    result["kept"] = any(f.get("codename") for f in result["faces"])
+    return result
+
+
 @router.get("/{codename}/photo")
 def photo(codename: str, session: Session = Depends(get_session), user: User = Depends(get_current_user)):
     visitor = _get(session, codename)
@@ -98,5 +128,5 @@ def unlink(codename: str, session: Session = Depends(get_session), user: User = 
 
 @router.post("/{codename}/reward")
 def reward(codename: str, reward: str = Body(..., embed=True), session: Session = Depends(get_session),
-           user: User = Depends(get_current_user)):
+           user: User = Depends(get_api_client)):
     return visitor_service.claim_reward(session, _get(session, codename), reward.strip()[:80])

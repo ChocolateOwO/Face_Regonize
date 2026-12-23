@@ -30,6 +30,8 @@ ALLOWLIST = {
     ("GET", "/api/auth/me"),
     ("POST", "/api/look"),
     ("POST", "/api/look/batch"),  # robot hub F6 (2026-11-05)
+    ("POST", "/api/visitors/identify"),  # games and photobooth: face -> codename
+    ("POST", "/api/visitors/{codename}/reward"),
     ("POST", "/api/recognition/upload"),
     ("GET", "/api/history"),
     ("GET", "/api/reports/dashboard"),
