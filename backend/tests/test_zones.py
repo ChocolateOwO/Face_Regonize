@@ -52,6 +52,25 @@ class ZoneTest(unittest.TestCase):
         zs.remove_camera(self.s, "cam1")
         self.assertEqual((vs.get_settings(self.s)["zones"], zs.setup(self.s)), ({}, {}))
 
+    def test_greeting_is_off_until_chosen(self):
+        self.camera()
+        with mock.patch.object(zs, "_greet") as greet:
+            zs.arrived(self.s, "cam1", [(None, self.person(face(1)))], now=T0)
+        greet.assert_not_called()
+
+    def test_greets_registered_people_by_call_name_once(self):
+        zs.save_camera(self.s, "cam1", {"kind": "entrance", "zone": "Front door", "greet": True})
+        person_id = self.person(face(1))
+        stranger = self.see(face(2))
+        with mock.patch.object(zs, "_greet") as greet:
+            zs.arrived(self.s, "cam1", [(None, person_id), (stranger, None)], now=T0)
+            zs.arrived(self.s, "cam1", [(None, person_id)], now=T0 + timedelta(seconds=60))
+            greet.assert_called_once_with("สวัสดีครับ คุณSom")
+            greet.reset_mock()
+            self.s.get(zs.Person, person_id).call_as = "พี่บอส"
+            zs.arrived(self.s, "cam1", [(None, person_id)], now=T0 + timedelta(seconds=1000))
+            greet.assert_called_once_with("สวัสดีครับ พี่บอส")
+
     def test_registered_person_is_named_when_codenames_are_off(self):
         vs.save_settings(self.s, {"enabled": False})
         self.camera()

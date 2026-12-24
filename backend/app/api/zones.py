@@ -57,6 +57,19 @@ def test_link(link: dict = Body(...), user: User = Depends(require_admin)):
     return {"ok": True, "detail": f"answered {status}"}
 
 
+@router.post("/test-greeting")
+def test_greeting(body: dict = Body(...), user: User = Depends(require_admin)):
+    """Say the greeting once, with a sample name, to hear it."""
+    text = str(body.get("text") or "")[: zone_service.MAX_GREETING]
+    try:
+        zone_service.say(zone_service.greeting_text(text, "คุณทดสอบ"))
+    except HTTPError as exc:
+        return {"ok": False, "detail": f"Mice Hub refused ({exc.code})"}
+    except Exception as exc:  # noqa: BLE001 - say why to the person setting it up
+        return {"ok": False, "detail": str(exc)[:200]}
+    return {"ok": True, "detail": "sent to this computer's speaker"}
+
+
 @router.get("/passes")
 def read_passes(zone: str | None = None, limit: int = 100, session: Session = Depends(get_session),
                 user: User = Depends(get_current_user)):
