@@ -112,3 +112,8 @@ Example: `patch/2026-09-02_1730_sidebar-scroll-fix/frontend/src/components/Layou
 Keep the original directory structure inside the patch folder so a restore is a straight copy back. Verify the backup
 copies are byte-identical to the originals before editing anything. Never delete a patch folder as part of another
 task.
+
+Also read these. The rules above come first where they differ:
+
+@AGENTS.md
+@MICE_AI_RULES.md
