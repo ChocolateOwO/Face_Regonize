@@ -1,6 +1,6 @@
 # Shared skills
 
-Copied from the MICE project (commit `73527c9d`). Every AI (Claude, Codex, Gemini) reads the same files.
+Copied from the MICE project, which sends a pull request here when a skill changes. Every AI (Claude, Codex, Gemini) reads the same files.
 Pick the skill that matches the work and read its `SKILL.md`. A skill never overrides this repo's own rules.
 
 - Any web page work: `webapp-design`, `impeccable`, `frontend-design`
