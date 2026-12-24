@@ -364,6 +364,11 @@ def run_recognition(
         _record_arrivals(feed_node_id, [(codes[i] if i < len(codes) else None, m[0])
                                         for i, m in enumerate(matches)])
 
+    if source_kind == "node_central":
+        visitor_settings = visitor_service.get_settings(session)
+        if visitor_settings["enabled"] and not visitor_settings["show_names"]:
+            for entry in results:
+                entry["hide_name"] = True  # the CCTV box shows the codename
     if persist:
         background_tasks.add_task(_persist_recognition, file_bytes, filename, user_id, threshold, faces, matches, scaled_bboxes, new_person_ids, activity_id, feed_node_id, source_kind)
 

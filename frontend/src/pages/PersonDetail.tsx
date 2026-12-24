@@ -62,6 +62,7 @@ export default function PersonDetail() {
   // admin override are exactly what the PDPA page already recorded.
   const [consent, setConsent] = useState<ConsentData | null>(null);
   const [savingConsent, setSavingConsent] = useState(false);
+  const [consentNote, setConsentNote] = useState("");
 
   function load() {
     if (id) apiGet(`/api/people/${id}`).then(setData);
@@ -83,8 +84,13 @@ export default function PersonDetail() {
     if (!confirm(`Set ${data.first_name}'s consent status to ${label}? This will be recorded as an admin override.`)) return;
     setSavingConsent(true);
     try {
-      await apiPostJson("/api/pdpa/record", { person_ids: [id], choice, source: "admin" });
+      const { photos = { updated: 0, waiting: 0, failed: 0, on_drive: 0 } } = await apiPostJson("/api/pdpa/record", { person_ids: [id], choice, source: "admin" });
       loadConsent();
+      const notes = [`Published photos redone: ${photos.updated}`];
+      if (photos.waiting) notes.push(`${photos.waiting} are in a batch that is still busy — press the same button again later`);
+      if (photos.failed) notes.push(`${photos.failed} could not be redone`);
+      if (photos.on_drive) notes.push(`${photos.on_drive} already on Google Drive still show the old version there`);
+      setConsentNote(notes.join(". "));
     } finally {
       setSavingConsent(false);
     }
@@ -250,8 +256,10 @@ export default function PersonDetail() {
                 </div>
                 <p className="text-xs text-gray-400 mt-2">
                   Recorded in history as an admin-set entry, distinct from the participant's own kiosk choices.
-                  Photos already delivered keep the consent that applied when they were processed.
+                  Published photos are rendered again from their originals to match the answer. Files already
+                  downloaded or on Google Drive are not changed.
                 </p>
+                {consentNote && <p className="text-xs text-gray-600 mt-1" role="status">{consentNote}</p>}
               </div>
             </div>
 

@@ -18,7 +18,7 @@ import secrets
 import shutil
 import threading
 from collections import Counter, deque
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from weakref import WeakKeyDictionary
 
 import cv2
@@ -26,7 +26,7 @@ import numpy as np
 from sqlmodel import Session, func, select
 
 from app.config import STORAGE_PATH
-from app.models.models import (ConsentRecord, Person, RewardClaim, Setting,
+from app.models.models import (Attendance, ConsentRecord, Person, RewardClaim, Setting,
                                Visitor, VisitorSample, VisitorVisit, ZonePass)
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,8 @@ DEFAULTS = {
     "present_seconds": 60,
     "rejoin_seconds": 300,
     "snapshot_seconds": 1800,
-    "retention_days": 0,       # 0 = never delete
+    "retention_days": 0, "declined_retention_days": 0,  # days; 0 = never delete
+    "show_names": True,        # off = show codenames instead of registered names
     "zones": {},               # camera id -> zone name; unlisted = its own zone
     "reward_policy": "warn",   # allow | warn | block
     "reward_limit": 1,
@@ -166,6 +167,23 @@ def declined(session: Session, person_id: str) -> bool:
     return bool(record and record.choice == "declined")
 
 
+def _declined_people(session: Session) -> set[str]:
+    """Everyone whose latest answer is no."""
+    latest = {}
+    for person_id, choice in session.exec(select(ConsentRecord.person_id, ConsentRecord.choice)
+                                          .order_by(ConsentRecord.recorded_at)).all():
+        latest[person_id] = choice
+    return {p for p, c in latest.items() if c == "declined"}
+
+
+def _hidden(session: Session) -> set[str]:
+    """Visitors whose pictures are kept but not used to recognize or learn."""
+    out = _declined_people(session)
+    if not out:
+        return set()
+    return set(session.exec(select(Visitor.id).where(Visitor.person_id.in_(out))).all())
+
+
 def _vec(blob: bytes) -> np.ndarray:
     return np.frombuffer(blob, dtype=np.float32)
 
@@ -210,13 +228,13 @@ def _scores(session: Session, embedding: np.ndarray) -> dict[str, float]:
         return {}
     best = np.full(len(ids), -1.0, dtype=np.float32)
     np.maximum.at(best, which, matrix @ _unit(embedding))
-    return dict(zip(ids, best.tolist()))
+    hidden = _hidden(session)
+    return {i: s for i, s in zip(ids, best.tolist()) if i not in hidden}
 
 
-def _people(session: Session) -> tuple[list[str], np.ndarray]:
+def _people(session: Session, keep: str = "") -> tuple[list[str], np.ndarray]:
     """Every registration that may be named: (person ids, unit embeddings)."""
-    out = set(session.exec(select(ConsentRecord.person_id)
-                           .where(ConsentRecord.choice == "declined")).all())
+    out = _declined_people(session) - {keep}
     rows = [(i, e) for i, e in session.exec(select(Person.id, Person.embedding)).all()
             if e and i not in out]
     if not rows:
@@ -298,9 +316,10 @@ def _folder_for(session: Session, visitor: Visitor) -> str:
     person = session.get(Person, visitor.person_id) if visitor.person_id else None
     if not person:
         return f"visitors/codename/{visitor.codename}"
+    group = "declined" if declined(session, person.id) else "registered"
     name = f"{person.participant_id}_{person.first_name}_{person.last_name}"
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" ._")
-    return f"visitors/registered/{name or person.id}"
+    return f"visitors/{group}/{name or person.id}"
 
 
 def _drop_empty(folder) -> None:
@@ -427,6 +446,8 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
                 visitor = _tracked(session, camera, bbox, now)
             if visitor and person_id and visitor.person_id and visitor.person_id != person_id:
                 visitor = None  # belongs to somebody else; do not mix two people
+            if visitor and visitor.person_id and declined(session, visitor.person_id):
+                return None  # they said no: nothing new is recorded or learned
             if not visitor:
                 if not (good and frontal) or (not person_id and score >= cfg["new_threshold"]):
                     return None  # poor picture, or too close to somebody to call new
@@ -488,9 +509,10 @@ def _fold(session: Session, person_id: str) -> Visitor | None:
 
 
 def names(session: Session, codenames: list) -> dict[str, str]:
-    """codename -> the registered name it is linked to."""
+    """codename -> the registered name it is linked to. Empty while staff have
+    chosen to show codenames; the link itself is not touched."""
     wanted = [c for c in codenames if c]
-    if not wanted:
+    if not wanted or not get_settings(session)["show_names"]:
         return {}
     rows = session.exec(select(Visitor.codename, Person.first_name, Person.last_name)
                         .join(Person, Person.id == Visitor.person_id)
@@ -545,11 +567,11 @@ def link_person(session: Session, person_id: str, cfg: dict | None = None) -> li
     Only strong matches link by themselves; unlink() takes one back."""
     cfg = cfg or get_settings(session)
     person = session.get(Person, person_id)
-    if not cfg["enabled"] or not person or declined(session, person_id):
+    if not cfg["enabled"] or not person:
         return []
     linked = []
     with _lock:
-        people = _people(session)
+        people = _people(session, keep=person_id)  # their history is theirs either way
         for visitor_id, score in _scores(session, _vec(person.embedding)).items():
             visitor = session.get(Visitor, visitor_id)
             if score < cfg["learn_threshold"] or not visitor or visitor.person_id or visitor.staff_only:
@@ -566,6 +588,13 @@ def link_person(session: Session, person_id: str, cfg: dict | None = None) -> li
         kept = _fold(session, person_id)
         return [kept.codename]
     return linked
+
+
+def consent_changed(session: Session, person_id: str) -> None:
+    """Keep the history; move its pictures to the folder the new answer says."""
+    link_person(session, person_id)
+    for visitor in session.exec(select(Visitor).where(Visitor.person_id == person_id)).all():
+        file_samples(session, visitor)
 
 
 def claim_reward(session: Session, visitor: Visitor, reward: str) -> dict:
@@ -609,8 +638,11 @@ def forget_person(session: Session, person_id: str) -> None:
 
 
 def purge(session: Session, now: datetime | None = None) -> int:
-    """Delete unregistered visitors not seen for retention_days (0 = never)."""
-    days = get_settings(session)["retention_days"]
+    """Delete unregistered visitors not seen for retention_days, and the face
+    pictures of people who said no declined_retention_days ago (0 = never)."""
+    cfg = get_settings(session)
+    _purge_declined(session, cfg["declined_retention_days"], now or datetime.now())
+    days = cfg["retention_days"]
     if not days:
         return 0
     cutoff = (now or datetime.now()) - timedelta(days=days)
@@ -621,3 +653,57 @@ def purge(session: Session, now: datetime | None = None) -> int:
             _delete_visitor(session, visitor)
         session.commit()
     return len(old)
+
+
+def _purge_declined(session: Session, days: int, now: datetime) -> None:
+    """Only the face pictures go; the visits stay."""
+    if not days:
+        return
+    answered = {}
+    for person_id, choice, at in session.exec(select(
+            ConsentRecord.person_id, ConsentRecord.choice, ConsentRecord.recorded_at)
+            .order_by(ConsentRecord.recorded_at)).all():
+        if choice != "declined":
+            answered.pop(person_id, None)
+        else:
+            answered.setdefault(person_id, at)  # the first no of the current run
+    old = [p for p, at in answered.items() if at < now - timedelta(days=days)]
+    if not old:
+        return
+    with _lock:
+        ids = select(Visitor.id).where(Visitor.person_id.in_(old))
+        for sample in session.exec(select(VisitorSample).where(VisitorSample.visitor_id.in_(ids))).all():
+            if sample.image_path:
+                picture = STORAGE_PATH / sample.image_path
+                picture.unlink(missing_ok=True)
+                _drop_empty(picture.parent)
+            session.delete(sample)
+        session.commit()
+
+
+def counts(session: Session, since: date, until: date, zone: str | None = None) -> dict:
+    """Different people seen from `since` to `until` (both included).
+
+    A registered person counts once however many codenames or visits they have.
+    Declined people are not tracked by the cameras, so they are counted apart
+    and only roughly (from check-ins and visits made before they said no)."""
+    start = datetime.combine(since, datetime.min.time())
+    end = datetime.combine(until, datetime.min.time()) + timedelta(days=1)
+    stmt = (select(Visitor.id, Visitor.person_id)
+            .join(VisitorVisit, VisitorVisit.visitor_id == Visitor.id)
+            .where(VisitorVisit.last_seen_at >= start, VisitorVisit.started_at < end))
+    if zone:
+        stmt = stmt.where(VisitorVisit.zone == zone)
+    seen = set(session.exec(stmt).all())
+    declined_ids = _declined_people(session)
+    people = {person for _, person in seen if person}
+    unnamed = sum(1 for _, person in seen if not person)
+    refused = people & declined_ids
+    if not zone:  # a check-in has no zone
+        refused |= declined_ids & set(session.exec(
+            select(Attendance.person_id)
+            .where(Attendance.detected_at >= start, Attendance.detected_at < end)).all())
+    registered = len(people - declined_ids)
+    return {"since": since.isoformat(), "until": until.isoformat(), "zone": zone,
+            "registered": registered, "codename_only": unnamed,
+            "total": registered + unnamed, "declined_approx": len(refused)}

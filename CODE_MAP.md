@@ -153,6 +153,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `video_render_overlay.py` - Drawing for the tagged-video render: boxes, name tags and the right-hand  [Fonts, Painter]
 - `video_render_tracking.py` - Face tracks for the tagged-video render: which detection in this frame is  [Track]
 - `video_scheduler.py` - Persistent, bounded video-source scheduler. No Event/Drive destination writes.  [WorkerSettings]
+- `consent_apply_service.py` - A changed consent answer renders published photos again from originals.  [apply]
 - `visitor_service.py` - Codenames for every face the live cameras see: a few best pictures each,
 - `zone_service.py` - What each CCTV camera is for: its place in the event, who passed it, and
 
@@ -241,6 +242,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_video_scheduler.py` - Concurrent real scheduler with mocked Drive and synthetic video only.  [SchedulerTests, VideoDeviceTests]
 - `test_video_scheduler_idle.py` - Idle video-scheduler cost (Mice Hub request 18) and the summary cache that  [CountingJson, IdleSchedulerTests]
 - `test_visitor_identify.py` - POST /api/visitors/identify — what games and photobooths call.  [IdentifyTest]
+- `test_consent_apply.py` - Published photos follow a changed consent answer both ways.  [ConsentApplyTest]
 - `test_visitors.py` - Codename tracking: visits, learning, linking, consent, rewards, deletion.  [VisitorTest]
 - `test_workflow_v2_lifecycle.py` - Phase M2 — local_status/drive_status lifecycle and delete_at timing for  [LifecycleTestCase, LocalStatusTransitionTests, DeleteAtSetOnceTests]
 - `test_workflow_version_flag.py` - Phase B — workflow_version is decided ONCE, at batch creation, from the  [WorkflowVersionFlagTests]

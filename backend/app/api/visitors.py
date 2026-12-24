@@ -1,7 +1,7 @@
 """Codenamed visitors: list by zone, history, link and unlink, rewards, settings."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -37,6 +37,7 @@ def _out(session: Session, v: Visitor, present_after: datetime, near=()) -> dict
             "candidates": [{"person_id": i, "name": _full_name(session.get(Person, i)),
                             "score": round(score, 2)} for i, score in near],
             "person_id": v.person_id,
+            "declined": bool(person) and visitor_service.declined(session, v.person_id),
             "present": v.last_seen_at >= present_after,
             "last_seen_at": v.last_seen_at.isoformat(),
             "visits": [{"zone": x.zone, "cameras": x.cameras, "from": x.started_at.isoformat(),
@@ -68,6 +69,17 @@ def list_visitors(zone: str | None = None, limit: int = 200, session: Session = 
     rows = session.exec(stmt.limit(max(1, min(limit, 1000)))).all()
     near = visitor_service.candidates(session, rows)
     return [_out(session, v, after, near.get(v.id, ())) for v in rows]
+
+
+@router.get("/counts")
+def counts(since: date | None = None, until: date | None = None, zone: str | None = None,
+           session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    """How many different people: registered, codename only, total. Today if no dates."""
+    since = since or date.today()
+    until = until or since
+    if until < since:
+        raise HTTPException(422, "until is before since")
+    return visitor_service.counts(session, since, until, zone)
 
 
 @router.post("/identify")

@@ -272,10 +272,13 @@ def passes(session: Session, zone: str | None = None, limit: int = 100) -> list[
     if zone:
         stmt = stmt.where(ZonePass.zone == zone)
     out = []
+    show_names = visitor_service.get_settings(session)["show_names"]
     for row in session.exec(stmt.limit(max(1, min(limit, 1000)))).all():
         visitor = session.get(Visitor, row.visitor_id) if row.visitor_id else None
         person = session.get(Person, row.person_id) if row.person_id else None
         name, code = _name(session, visitor, person)
+        if code and not show_names:
+            name = ""
         out.append({"zone": row.zone, "camera": row.camera_id, "name": name, "codename": code,
                     "at": row.at.isoformat(), "last_seen_at": row.last_seen_at.isoformat()})
     return out

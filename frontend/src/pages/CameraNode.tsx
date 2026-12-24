@@ -1760,7 +1760,7 @@ function holdBoxes(before: Box[], found: ScanFace[], now: number): Box[] {
     let at = -1;
     free.forEach((b, i) => { if (overlap(f.bbox, b.bbox) > (at < 0 ? 0.2 : overlap(f.bbox, free[at].bbox))) at = i; });
     const old = at < 0 ? undefined : free.splice(at, 1)[0];
-    const name = f.status === "matched" ? f.name : f.linked_name;
+    const name = f.hide_name ? undefined : f.status === "matched" ? f.name : f.linked_name;
     if (name) return { bbox: f.bbox, label: name, known: true, seen: now, named: now };
     if (old?.known && now - old.named < NAME_HOLD_MS) return { ...old, bbox: f.bbox, seen: now };
     // A box-only scan has no codename: keep the one of the same face.
@@ -1776,6 +1776,7 @@ interface ScanFace {
   name?: string;
   codename?: string | null;
   linked_name?: string;
+  hide_name?: boolean;
 }
 
 // exactly the original design: one getUserMedia call feeds preview,

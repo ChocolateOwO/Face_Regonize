@@ -13,6 +13,7 @@ interface Visitor {
   codename: string;
   name: string | null;
   person_id: string | null;
+  declined: boolean;
   candidates: { person_id: string; name: string; score: number }[];
   present: boolean;
   last_seen_at: string;
@@ -24,6 +25,8 @@ interface Settings {
   snapshot_seconds: number;
   rejoin_seconds: number;
   retention_days: number;
+  declined_retention_days: number;
+  show_names: boolean;
   zones: Record<string, string>;
   reward_policy: "allow" | "warn" | "block";
   reward_limit: number;
@@ -86,6 +89,8 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
           snapshot_seconds: s.snapshot_seconds,
           rejoin_seconds: s.rejoin_seconds,
           retention_days: s.retention_days,
+          declined_retention_days: s.declined_retention_days,
+          show_names: s.show_names,
           zones: map,
           reward_policy: s.reward_policy,
           reward_limit: s.reward_limit,
@@ -98,7 +103,7 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
     }
   }
 
-  const number = (key: "snapshot_seconds" | "rejoin_seconds" | "retention_days" | "reward_limit", label: string) => (
+  const number = (key: "snapshot_seconds" | "rejoin_seconds" | "retention_days" | "declined_retention_days" | "reward_limit", label: string) => (
     <label className="text-sm text-gray-600">
       {label}
       <Input type="number" min={0} value={s[key]} onChange={(e) => setS({ ...s, [key]: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} />
@@ -111,10 +116,15 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
         <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} />
         Track faces seen by live cameras under a codename
       </label>
+      <label className="flex items-center gap-2 text-sm text-gray-700 mb-3">
+        <input type="checkbox" checked={s.show_names} onChange={(e) => setS({ ...s, show_names: e.target.checked })} />
+        Show registered names instead of codenames
+      </label>
       <div className="grid gap-3 sm:grid-cols-2">
         {number("snapshot_seconds", "Take a new picture after (seconds)")}
         {number("rejoin_seconds", "Same visit if back within (seconds)")}
         {number("retention_days", "Delete unregistered faces after (days, 0 = never)")}
+        {number("declined_retention_days", "Delete face pictures of people who said no after (days, 0 = never)")}
         {number("reward_limit", "Reward limit per person (rounds)")}
         <label className="text-sm text-gray-600">
           Past the limit
@@ -146,8 +156,14 @@ export default function Visitors() {
   const [visitors, setVisitors] = useState<Visitor[] | null>(null);
   const [error, setError] = useState("");
   const [zone, setZone] = useState("");
+  const [showNames, setShowNames] = useState(true);
+  const [counts, setCounts] = useState<{
+    registered: number; codename_only: number; total: number; declined_approx: number;
+  } | null>(null);
 
   const load = useCallback(() => {
+    apiGet("/api/visitors/settings").then((s) => setShowNames(s.show_names)).catch(() => {});
+    apiGet("/api/visitors/counts").then(setCounts).catch(() => setCounts(null));
     apiGet("/api/visitors?limit=500")
       .then((data) => {
         setVisitors(data);
@@ -213,6 +229,12 @@ export default function Visitors() {
     <div>
       <PageHeader title="Visitors" subtitle="Faces seen by the live cameras, by codename and zone" />
       {isAdmin && <SettingsCard onSaved={load} />}
+      {counts && (
+        <p className="text-sm text-gray-700 mb-3">
+          <b>People today: {counts.total}</b> (registered {counts.registered}, codename only {counts.codename_only}).
+          {counts.declined_approx > 0 && ` Said no, not in the total: about ${counts.declined_approx}.`}
+        </p>
+      )}
       {error && (
         <p className="text-sm text-red-600 mb-3" role="alert">
           {error}
@@ -236,11 +258,12 @@ export default function Visitors() {
                 <Face codename={v.codename} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-gray-900 break-words">{v.name || v.codename}</span>
+                    <span className="font-semibold text-gray-900 break-words">{(showNames && v.name) || v.codename}</span>
                     {v.present && <Badge tone="good">Here now</Badge>}
                     {!v.person_id && <Badge>Not registered</Badge>}
+                    {v.declined && <Badge>No consent</Badge>}
                   </div>
-                  {v.name && <div className="text-xs text-gray-500">{v.codename}</div>}
+                  {showNames && v.name && <div className="text-xs text-gray-500">{v.codename}</div>}
                   <div className="text-xs text-gray-500">Last seen {time(v.last_seen_at)}</div>
                   <details className="text-sm mt-1">
                     <summary className="cursor-pointer text-indigo-600">{v.visits.length} visit(s)</summary>

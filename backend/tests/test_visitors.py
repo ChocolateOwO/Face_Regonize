@@ -298,6 +298,63 @@ class VisitorTest(unittest.TestCase):
         self.assertIsNone(self.see(face(1), person_id=pid))
         self.assertEqual(self.rows(Visitor), [])
 
+    def answer(self, person_id, choice, at):
+        self.s.add(ConsentRecord(person_id=person_id, choice=choice, source="admin",
+                                 recorded_at=T0 + timedelta(seconds=at)))
+        self.s.commit()
+        vs.consent_changed(self.s, person_id)
+
+    def test_saying_no_keeps_history_and_moves_the_pictures_both_ways(self):
+        codename = self.see(face(1))
+        pid = self.person(face(1))
+        self.answer(pid, "declined", 1)
+        sample, = self.rows(VisitorSample)
+        self.assertEqual(self.rows(Visitor)[0].person_id, pid)  # their history, under their name
+        self.assertEqual(len(self.rows(VisitorVisit)), 1)
+        self.assertIn("visitors/declined/", sample.image_path)
+        self.assertTrue((vs.STORAGE_PATH / sample.image_path).is_file())
+        self.assertEqual(vs._scores(self.s, face(1)), {})  # not used to recognize
+        self.assertIsNone(self.see(face(1), at=2, person_id=pid))
+        self.answer(pid, "consented", 3)
+        sample, = self.rows(VisitorSample)
+        self.assertIn("visitors/registered/", sample.image_path)
+        self.assertEqual(self.see(face(1), at=4, person_id=pid), codename)
+
+    def test_declined_pictures_are_deleted_only_when_a_time_is_set(self):
+        self.see(face(1))
+        pid = self.person(face(1))
+        self.answer(pid, "declined", 0)
+        later = T0 + timedelta(days=40)
+        vs.purge(self.s, now=later)
+        self.assertEqual(len(self.rows(VisitorSample)), 1)
+        vs.save_settings(self.s, {"declined_retention_days": 30})
+        vs.purge(self.s, now=later)
+        self.assertEqual(self.rows(VisitorSample), [])
+        self.assertEqual(len(self.rows(VisitorVisit)), 1)
+
+    def test_names_can_be_switched_to_codenames_without_unlinking(self):
+        codename = self.see(face(1))
+        pid = self.person(face(1))
+        vs.link_person(self.s, pid)
+        self.assertEqual(vs.names(self.s, [codename]), {codename: "Som Chai"})
+        vs.save_settings(self.s, {"show_names": False})
+        self.assertEqual(vs.names(self.s, [codename]), {})
+        self.assertEqual(self.rows(Visitor)[0].person_id, pid)
+
+    def test_counts_each_person_once(self):
+        self.see(face(1))
+        self.see(face(1), at=3600)
+        self.see(face(2))
+        pid = self.person(face(1))
+        vs.link_person(self.s, pid)
+        day = T0.date()
+        got = vs.counts(self.s, day, day)
+        self.assertEqual((got["registered"], got["codename_only"], got["total"]), (1, 1, 2))
+        self.answer(pid, "declined", 7200)
+        got = vs.counts(self.s, day, day)
+        self.assertEqual((got["registered"], got["total"], got["declined_approx"]), (0, 1, 1))
+        self.assertEqual(vs.counts(self.s, day + timedelta(days=1), day + timedelta(days=1))["total"], 0)
+
     def test_reward_policies(self):
         self.see(face(1))
         visitor, = self.rows(Visitor)

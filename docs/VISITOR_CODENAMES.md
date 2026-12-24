@@ -89,9 +89,37 @@ By consent group, under the storage folder:
 | --- | --- |
 | linked to a registration | `visitors/registered/<participant id_first_last>/` |
 | no registration data | `visitors/codename/<codename>/` |
-| declined consent | none: nothing is kept |
+| declined consent | `visitors/declined/<participant id_first_last>/` |
 
-Linking, unlinking and merging move the pictures to the matching folder.
+Linking, unlinking, merging and a changed answer move the pictures to the matching folder.
+
+Pictures of a person who declined are only kept: they are not used to recognise or
+learn anyone, and cameras record nothing new for that person. What was recorded
+before stays under their name. "Delete face pictures of people who said no after"
+(Visitors page) is in days and counts from the first "no"; 0, the default, never
+deletes. It removes the pictures only, not the visits. Picture files are served to
+signed-in accounts only. A declined person whose face no longer matches the live
+index could still be given a new codename.
+
+## Changing the answer
+
+Published photos are rendered again from the originals:
+
+- Declined, from the participant page, the kiosk or an import: their face is blurred.
+- Consented, recorded by staff on the participant page: the blur is removed.
+- Consented from the kiosk or an import: published photos stay blurred.
+
+The page shows how many photos were redone, are waiting (the batch is busy) or
+failed. Record the answer again to retry. Copies already downloaded or uploaded to
+Google Drive are not changed.
+
+## Name or codename
+
+"Show registered names instead of codenames" (Visitors page) is a display switch.
+Off shows codenames on the Visitors page, the CCTV face boxes and the zone
+passes list. Recognition and attendance lists keep the registered name. Nothing is rewritten: links,
+history and codenames stay as they are. A registration made later, or matched from
+another camera or app, shows the earlier history under the name too.
 
 A photo batch keeps two copies under `photo_batches/<batch id>/` with the same
 file name: `ORIGINAL/` as uploaded, `MEDIA/` after the face check (declined faces
@@ -103,6 +131,15 @@ A **Central inference** station draws a box on every face: the registered name (
 else the codename, else "Unknown" (yellow). "Unknown" is a face that is too small, poor,
 unsure, or not yet seen in enough frames. A **Local Agent** station does not record
 codenames: it needs `node_agent.py` and Start Detection, and sends only registered people.
+
+## How many people
+
+The Visitors page shows today's total. `GET /api/visitors/counts?since=2026-12-25&until=2026-12-27`
+(optional `zone`) gives it for any days: `registered` (one per registration), `codename_only`,
+`total`, and `declined_approx`. A person who said no is not tracked, so that number comes
+from check-ins and earlier visits, is not part of `total`, and is 0 when a zone is given
+unless they were seen there before saying no. Someone who was given two codenames counts
+twice until an admin merges them.
 
 ## For games and photobooths
 
