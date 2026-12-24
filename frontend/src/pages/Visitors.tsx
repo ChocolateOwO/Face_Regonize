@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPostJson, apiPutJson } from "../api/client";
-import { Badge, Button, Card, EmptyState, Input, PageHeader, Spinner, Tabs } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Input, PageHeader, Spinner, Tabs, useKeptHeight } from "../components/ui";
 import PointCounts from "../components/PointCounts";
 
 interface Visit {
@@ -65,6 +65,7 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
   const [s, setS] = useState<Settings | null>(null);
   const [zones, setZones] = useState("");
   const [message, setMessage] = useState("");
+  const kept = useKeptHeight("visitor-settings", window.innerWidth < 640 ? 740 : 470);
 
   const show = useCallback((data: Settings) => {
     setS(data);
@@ -75,7 +76,7 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
     apiGet("/api/visitors/settings").then(show).catch((e) => setMessage(e.message));
   }, [show]);
 
-  if (!s) return <Card className="mb-4">{message || <Spinner />}</Card>;
+  if (!s) return <div className="mb-4 flex flex-col" style={kept.style}><Card className="flex-1">{message || <Spinner />}</Card></div>;
 
   async function save() {
     if (!s) return;
@@ -113,7 +114,8 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
   );
 
   return (
-    <Card className="mb-4">
+    <div ref={kept.ref} className="mb-4">
+    <Card>
       <label className="flex items-center gap-2 text-sm font-medium text-gray-900 mb-3">
         <input type="checkbox" checked={s.enabled} onChange={(e) => setS({ ...s, enabled: e.target.checked })} />
         Track faces seen by live cameras under a codename
@@ -150,11 +152,13 @@ function SettingsCard({ onSaved }: { onSaved: () => void }) {
         <span className="text-sm text-gray-500" role="status">{message}</span>
       </div>
     </Card>
+    </div>
   );
 }
 
 export default function Visitors() {
-  const [isAdmin, setIsAdmin] = useState(false);
+  // Last answer first, so the settings card does not appear late and push the page down.
+  const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem("visitors.admin") !== "0");
   const [visitors, setVisitors] = useState<Visitor[] | null>(null);
   const [error, setError] = useState("");
   const [zone, setZone] = useState("");
@@ -175,7 +179,10 @@ export default function Visitors() {
   }, []);
 
   useEffect(() => {
-    apiGet("/api/auth/me").then((u) => setIsAdmin(u.role === "admin")).catch(() => {});
+    apiGet("/api/auth/me").then((u) => {
+      setIsAdmin(u.role === "admin");
+      localStorage.setItem("visitors.admin", u.role === "admin" ? "1" : "0");
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -242,12 +249,14 @@ export default function Visitors() {
       <PageHeader title="Visitors" subtitle="Faces seen by the live cameras, by codename and zone" />
       {isAdmin && <SettingsCard onSaved={load} />}
       <PointCounts isAdmin={isAdmin} />
+      <div className="min-h-10 sm:min-h-5 mb-3">
       {counts && (
-        <p className="text-sm text-gray-700 mb-3">
+        <p className="text-sm text-gray-700">
           <b>People today: {counts.total}</b> (registered {counts.registered}, codename only {counts.codename_only}).
           {counts.declined_approx > 0 && ` Said no, not in the total: about ${counts.declined_approx}.`}
         </p>
       )}
+      </div>
       {error && (
         <p className="text-sm text-red-600 mb-3" role="alert">
           {error}

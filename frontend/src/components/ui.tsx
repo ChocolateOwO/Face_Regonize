@@ -1,5 +1,15 @@
 import type { InputHTMLAttributes, ReactNode } from "react";
 
+/** Holds a card's room while it loads: the height it had last time on this
+ *  browser at this width, so what is below does not jump. */
+export function useKeptHeight(name: string, fallback: number) {
+  const key = `height.${name}.${window.innerWidth < 640 ? "narrow" : "wide"}`;
+  const ref = (el: HTMLElement | null) => {
+    if (el) localStorage.setItem(key, String(el.offsetHeight));
+  };
+  return { ref, style: { minHeight: Number(localStorage.getItem(key)) || fallback } };
+}
+
 export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mb-6">

@@ -1,7 +1,7 @@
 // Visitors page section: per activity point, who passed, was interested and really played, plus the admin's point settings.
 import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiPutJson } from "../api/client";
-import { Badge, Button, Card, Input, Spinner } from "./ui";
+import { Badge, Button, Card, Input, Spinner, useKeptHeight } from "./ui";
 
 interface Setup {
   mode: "quick" | "interest";
@@ -94,6 +94,7 @@ export default function PointCounts({ isAdmin }: { isAdmin: boolean }) {
   const [until, setUntil] = useState(today);
   const [name, setName] = useState("");
   const [error, setError] = useState("");
+  const kept = useKeptHeight("points", 300);
 
   const load = useCallback(() => {
     if (!since || !until) return;
@@ -123,7 +124,8 @@ export default function PointCounts({ isAdmin }: { isAdmin: boolean }) {
   }
 
   return (
-    <Card className="mb-4">
+    <div ref={points ? kept.ref : undefined} style={points ? undefined : kept.style} className="mb-4 flex flex-col">
+    <Card className="flex-1">
       <h2 className="text-base font-semibold text-gray-900">Points</h2>
       <p className="text-xs text-gray-500 mb-2">Different people: the big number is over the dates chosen, "now" is this moment.</p>
       <div className="flex flex-wrap gap-3 mb-3">
@@ -176,5 +178,6 @@ export default function PointCounts({ isAdmin }: { isAdmin: boolean }) {
         </div>
       )}
     </Card>
+    </div>
   );
 }
