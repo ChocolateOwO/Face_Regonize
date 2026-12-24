@@ -347,8 +347,11 @@ def run_recognition(
 
     if persist and source_kind == "node_central":
         codes = _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes)
+        linked = visitor_service.names(session, codes)
         for entry, code in zip(results, codes):
             entry["codename"] = code
+            if code in linked:
+                entry["linked_name"] = linked[code]  # shown instead of the codename
 
     if persist:
         background_tasks.add_task(_persist_recognition, file_bytes, filename, user_id, threshold, faces, matches, scaled_bboxes, new_person_ids, activity_id, feed_node_id, source_kind)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiGet, apiPostJson, apiPutJson } from "../api/client";
+import { apiDelete, apiGet, apiPostJson, apiPutJson } from "../api/client";
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Spinner, Tabs } from "../components/ui";
 
 interface Visit {
@@ -189,6 +189,16 @@ export default function Visitors() {
     }
   }
 
+  async function forget(codename: string) {
+    if (!confirm(`Delete the face pictures learned for ${codename}, keeping the first one?`)) return;
+    try {
+      await apiDelete(`/api/visitors/${encodeURIComponent(codename)}/samples`);
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete the pictures");
+    }
+  }
+
   async function merge(codename: string, into: string) {
     if (!confirm(`Are ${codename} and ${into} the same person? ${codename} will be folded into ${into}. This cannot be undone.`)) return;
     try {
@@ -276,6 +286,11 @@ export default function Visitors() {
                   {isAdmin && v.person_id && (
                     <button onClick={() => unlink(v.codename)} className="text-xs text-gray-500 hover:underline mt-1">
                       Wrong person? Unlink
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button onClick={() => forget(v.codename)} className="block text-xs text-gray-500 hover:underline mt-1">
+                      Forget learned pictures
                     </button>
                   )}
                 </div>

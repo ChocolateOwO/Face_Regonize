@@ -64,6 +64,7 @@ AGREE = 0.7  # share of those frames that must name the same person
 _pending: list[list] = []
 PENDING_SECONDS = 15
 EARLY_SAMPLES = 5  # keep learning at once until a new codename has this many pictures
+NEW_ANGLE = 0.75  # a sure match scoring under this is a view worth keeping
 
 # Where each codename's face was last, so a head that turns away keeps its
 # codename: (camera, visitor_id) -> (bbox, last seen). In memory only.
@@ -296,8 +297,12 @@ def _add_sample(session, visitor, embedding, crop, quality, cfg) -> None:
     if any(float(_unit(_vec(s.embedding)) @ _unit(embedding)) > 0.92 for s in held):
         return  # nearly the same picture teaches nothing
     if held and len(held) >= cfg["max_samples"]:
-        worst = min(held, key=lambda s: s.quality)
-        if worst.quality >= quality:
+        units = _matrix([s.embedding for s in held])
+        near = units @ units.T
+        np.fill_diagonal(near, -1.0)
+        crowded = near.max(axis=1)
+        worst = min((s for s, c in zip(held, crowded) if c >= crowded.max() - 1e-6), key=lambda s: s.quality)
+        if float((units @ _unit(embedding)).max()) >= float(crowded.max()) and worst.quality >= quality:
             return
         if worst.image_path:
             (STORAGE_PATH / worst.image_path).unlink(missing_ok=True)
@@ -400,12 +405,61 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
         held = len(session.exec(select(VisitorSample.id)
                                 .where(VisitorSample.visitor_id == visitor.id)).all())
         early = held < min(EARLY_SAMPLES, cfg["max_samples"])
-        if good and frontal and (not held or ((due or early) and score >= cfg["learn_threshold"])):
+        if good and frontal and (not held or ((due or early or score < NEW_ANGLE) and score >= cfg["learn_threshold"])
+                                 and _surely(session, visitor, embedding, cfg)):
             _add_sample(session, visitor, embedding, crop, det_score * min(face_px, 400) / 400, cfg)
         session.commit()
         if bbox is not None and not still:
             _tracks[(camera, visitor.id)] = (tuple(bbox), now)
+        if visitor.person_id:
+            visitor = _fold(session, visitor.person_id) or visitor
         return visitor.codename
+
+
+def _surely(session, visitor, embedding, cfg) -> bool:
+    """A picture is only learned when it cannot be somebody else's: clearly
+    closer to this codename than to any other, and not far from the
+    registration photo when there is one."""
+    others = [s for i, s in _scores(session, embedding).items() if i != visitor.id]
+    mine = _scores(session, embedding).get(visitor.id, 0.0)
+    if others and mine - max(others) < cfg["link_margin"]:
+        return False
+    person = session.get(Person, visitor.person_id) if visitor.person_id else None
+    if person and person.embedding:
+        return float(_unit(_vec(person.embedding)) @ _unit(embedding)) >= cfg["new_threshold"]
+    return True
+
+
+def _fold(session: Session, person_id: str) -> Visitor | None:
+    """One registered person has one codename: the oldest takes in the others."""
+    held = session.exec(select(Visitor).where(Visitor.person_id == person_id)
+                        .order_by(Visitor.created_at)).all()
+    for extra in held[1:]:
+        merge(session, extra, held[0])
+    return held[0] if held else None
+
+
+def names(session: Session, codenames: list) -> dict[str, str]:
+    """codename -> the registered name it is linked to."""
+    wanted = [c for c in codenames if c]
+    if not wanted:
+        return {}
+    rows = session.exec(select(Visitor.codename, Person.first_name, Person.last_name)
+                        .join(Person, Person.id == Visitor.person_id)
+                        .where(Visitor.codename.in_(wanted))).all()
+    return {code: " ".join(p for p in (first, last) if p) for code, first, last in rows}
+
+
+def forget_samples(session: Session, visitor: Visitor) -> int:
+    with _lock:
+        extra = session.exec(select(VisitorSample).where(VisitorSample.visitor_id == visitor.id)
+                             .order_by(VisitorSample.created_at)).all()[1:]
+        for sample in extra:
+            if sample.image_path:
+                (STORAGE_PATH / sample.image_path).unlink(missing_ok=True)
+            session.delete(sample)
+        session.commit()
+    return len(extra)
 
 
 def merge(session: Session, source: Visitor, into: Visitor) -> None:
@@ -465,6 +519,9 @@ def link_person(session: Session, person_id: str, cfg: dict | None = None) -> li
                 session.add(visitor)
                 linked.append(visitor.codename)
         session.commit()
+    if linked:
+        kept = _fold(session, person_id)
+        return [kept.codename]
     return linked
 
 

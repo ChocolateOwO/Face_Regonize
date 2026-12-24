@@ -69,6 +69,18 @@ Visitors page. Pictures, visits and reward claims move across and the other code
 deleted (this cannot be undone). It is refused when the two are linked to different
 participants. Nothing is ever merged automatically.
 
+## One name per person, and learning more views
+
+- A codename linked to a registered participant is shown by that name on the
+  CCTV page. Two codenames linked to the same participant are folded into the
+  older one.
+- A clear, front enough face that matches a codename well is kept as a new
+  sample when it looks different from the ones held (up to `max_samples`; the
+  most repeated one goes first). It is not learned when another codename scores
+  close, or when it is far from the registration photo. An admin can use
+  "Forget learned pictures" on the Visitors page.
+- CCTV page: "Face boxes: Light" skips the quick box scans to save GPU.
+
 ## On the CCTV page
 
 A **Central inference** station draws a box on every face: the registered name (green),

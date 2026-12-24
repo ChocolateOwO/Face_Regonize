@@ -1708,18 +1708,47 @@ function CameraDetailModal({
 
 // ===========================================================================
 // SINGLE-CAMERA STATION (central inference — phone/iPad, unchanged) —
-// The label of the previous box that overlaps this one most.
+interface Box {
+  bbox: number[];
+  label: string;
+  known: boolean;
+  seen: number; // last scan that found this face
+  named: number; // last scan that itself said the registered name
+}
+
+const BOX_HOLD_MS = 700; // a face the detector misses keeps its box this long
+const NAME_HOLD_MS = 4000; // a name outlasts frames that cannot tell who it is
+
+function overlap([x1, y1, x2, y2]: number[], [a1, b1, a2, b2]: number[]): number {
+  const inter = Math.max(0, Math.min(x2, a2) - Math.max(x1, a1)) * Math.max(0, Math.min(y2, b2) - Math.max(y1, b1));
+  return inter / ((x2 - x1) * (y2 - y1) + (a2 - a1) * (b2 - b1) - inter);
+}
+
+// The boxes of the last scans joined with this one, so that nothing blinks.
 const shownStay = (v: Stay) => v.label !== "Unknown" || v.last - v.first >= UNKNOWN_AFTER_MS;
 
-function sameFace(faces: { bbox: number[]; label: string }[] | undefined, [x1, y1, x2, y2]: number[]): string | undefined {
-  let best = 0.2;
-  let label: string | undefined;
-  for (const { bbox: [a1, b1, a2, b2], label: l } of faces ?? []) {
-    const inter = Math.max(0, Math.min(x2, a2) - Math.max(x1, a1)) * Math.max(0, Math.min(y2, b2) - Math.max(y1, b1));
-    const iou = inter / ((x2 - x1) * (y2 - y1) + (a2 - a1) * (b2 - b1) - inter);
-    if (iou > best) { best = iou; label = l; }
-  }
-  return label;
+function holdBoxes(before: Box[], found: ScanFace[], now: number): Box[] {
+  const free = [...before];
+  const after = found.map((f) => {
+    let at = -1;
+    free.forEach((b, i) => { if (overlap(f.bbox, b.bbox) > (at < 0 ? 0.2 : overlap(f.bbox, free[at].bbox))) at = i; });
+    const old = at < 0 ? undefined : free.splice(at, 1)[0];
+    const name = f.status === "matched" ? f.name : f.linked_name;
+    if (name) return { bbox: f.bbox, label: name, known: true, seen: now, named: now };
+    if (old?.known && now - old.named < NAME_HOLD_MS) return { ...old, bbox: f.bbox, seen: now };
+    // A box-only scan has no codename: keep the one of the same face.
+    const label = f.codename || (old && !old.known ? old.label : "Unknown");
+    return { bbox: f.bbox, label, known: false, seen: now, named: 0 };
+  });
+  return [...after, ...free.filter((b) => now - b.seen < BOX_HOLD_MS)];
+}
+
+interface ScanFace {
+  bbox: number[];
+  status: string;
+  name?: string;
+  codename?: string | null;
+  linked_name?: string;
 }
 
 // exactly the original design: one getUserMedia call feeds preview,
@@ -1743,6 +1772,10 @@ function SingleCameraStation({
   // Every face of the last scan, drawn over the picture.
   const [seen, setSeen] = useState<{ w: number; h: number; faces: { bbox: number[]; label: string; known: boolean }[] } | null>(null);
   const [facesLastSeen, setFacesLastSeen] = useState(0);
+  const boxesRef = useRef<Box[]>([]);
+  const [light, setLight] = useState(() => localStorage.getItem("cctvBoxRate") === "light");
+  const lightRef = useRef(light);
+  lightRef.current = light;
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -1840,12 +1873,14 @@ function SingleCameraStation({
   // (persist=false). Saving, check-in and codenames keep the old pace.
   async function startScanLoop() {
     let lastSaved = 0;
+    boxesRef.current = [];
     while (activeRef.current) {
-      const save = Date.now() - lastSaved >= SCAN_DELAY_MS;
+      const light = lightRef.current; // saved scans only: far less GPU, boxes follow slower
+      const save = light || Date.now() - lastSaved >= SCAN_DELAY_MS;
       await scanOnce(save);
       if (save) lastSaved = Date.now();
       if (!activeRef.current) return;
-      await new Promise((r) => setTimeout(r, BOX_DELAY_MS));
+      await new Promise((r) => setTimeout(r, light ? SCAN_DELAY_MS : BOX_DELAY_MS));
     }
   }
 
@@ -1861,27 +1896,17 @@ function SingleCameraStation({
       setCentralOnline(true);
       setFacesLastSeen(data.faces_total);
       const video = videoRef.current;
+      const now = Date.now();
+      const boxes = holdBoxes(boxesRef.current, data.results ?? [], now);
+      boxesRef.current = boxes;
       if (video && activeRef.current) {
-        setSeen((last) => ({
+        setSeen({
           w: video.videoWidth, h: video.videoHeight,
-          faces: (data.results ?? []).map((r: { bbox: number[]; status: string; name?: string; codename?: string | null }) => ({
-            bbox: r.bbox, known: r.status === "matched",
-            // A box-only scan has no codename: keep the one of the same face.
-            label: (r.status === "matched" ? r.name : r.codename) || (!save && sameFace(last?.faces, r.bbox)) || "Unknown",
-          })),
-        }));
+          faces: boxes,
+        });
       }
       if (!save || !activeRef.current) return;
-      setStays((prev) =>
-        trackStays(
-          prev,
-          (data.results ?? []).map((r: { status: string; name?: string; codename?: string | null }) => ({
-            label: (r.status === "matched" ? r.name : r.codename) || "Unknown",
-            known: r.status === "matched",
-          })),
-          Date.now(),
-        ),
-      );
+      setStays((prev) => trackStays(prev, boxes.filter((b) => b.seen === now), now));
     } catch {
       setCentralOnline(false);
     }
@@ -2024,6 +2049,14 @@ function SingleCameraStation({
           <div className="flex gap-2">
             <Badge tone={centralOnline ? "good" : "bad"}>{centralOnline ? "Central connected" : "CENTRAL SERVER DISCONNECTED"}</Badge>
             <Badge tone="good">CENTRAL INFERENCE</Badge>
+            <label className="text-sm flex items-center gap-1">
+              Face boxes
+              <select className="border rounded px-1 py-0.5" value={light ? "light" : "fast"}
+                onChange={(e) => { setLight(e.target.value === "light"); localStorage.setItem("cctvBoxRate", e.target.value); }}>
+                <option value="fast">Fast (more GPU)</option>
+                <option value="light">Light (less GPU)</option>
+              </select>
+            </label>
           </div>
         }
       />

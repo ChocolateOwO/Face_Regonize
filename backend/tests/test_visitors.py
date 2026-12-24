@@ -110,6 +110,34 @@ class VisitorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             vs.merge(self.s, rows[a], rows[a])
 
+    def test_two_codenames_of_one_person_become_one(self):
+        first, second = self.see(face(1)), self.see(face(2), at=600)
+        pid = self.person(face(1))
+        for v in self.rows(Visitor):
+            v.person_id = pid
+        self.s.commit()
+        self.assertEqual(self.see(face(2), at=601), first)
+        self.assertEqual([v.codename for v in self.rows(Visitor)], [first])
+        self.assertEqual(vs.names(self.s, [first, second, None]), {first: "Som Chai"})
+
+    def test_a_new_view_is_learned_and_can_be_forgotten(self):
+        name = self.see(face(1))
+        for at in range(1, 7):
+            self.see(face(1), at=at)  # the same picture again teaches nothing
+        self.assertEqual(len(self.rows(VisitorSample)), 1)
+        self.assertEqual(self.see(face(1, 0.4), at=8), name)  # similarity 0.6: another view
+        self.assertEqual(len(self.rows(VisitorSample)), 2)
+        self.assertEqual(vs.forget_samples(self.s, self.rows(Visitor)[0]), 1)
+        self.assertEqual(len(self.rows(VisitorSample)), 1)
+
+    def test_a_view_close_to_another_codename_is_not_learned(self):
+        self.see(face(1))
+        other = np.zeros(512, dtype=np.float32)
+        other[500] = 1
+        self.see(other, at=600)
+        self.see(face(1, 0.3), at=601)  # 0.7 to one, 0.71 to the other
+        self.assertEqual(len(self.rows(VisitorSample)), 2)
+
     def test_landmarks_tell_front_from_side(self):
         box = (0, 0, 200, 250)
         front = [(60, 100), (140, 100), (100, 145), (70, 185), (130, 185)]

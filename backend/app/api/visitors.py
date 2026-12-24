@@ -124,6 +124,7 @@ def link(codename: str, person_id: str = Body(..., embed=True), session: Session
     visitor.staff_only = True
     session.add(visitor)
     session.commit()
+    visitor_service._fold(session, person_id)
     return {"linked": True}
 
 
@@ -135,6 +136,12 @@ def unlink(codename: str, session: Session = Depends(get_session), user: User = 
     session.add(visitor)
     session.commit()
     return {"linked": False}
+
+
+@router.delete("/{codename}/samples")
+def forget_samples(codename: str, session: Session = Depends(get_session), user: User = Depends(require_admin)):
+    """Drop the pictures learned on the way, keeping the first one."""
+    return {"removed": visitor_service.forget_samples(session, _get(session, codename))}
 
 
 @router.post("/{codename}/merge")
