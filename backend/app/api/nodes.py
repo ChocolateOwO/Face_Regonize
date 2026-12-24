@@ -62,6 +62,7 @@ from app.models.models import (
     User,
 )
 from app.services import events_feed, face_device, node_registry, presence_service, storage_service
+from app.services import zone_service
 from app.services.person_address import call_as_for
 
 logger = logging.getLogger(__name__)
@@ -296,6 +297,10 @@ def node_event(
         })
 
     node_registry.touch(payload.node_id, faces_seen=len(payload.matches))
+    try:
+        zone_service.arrived(session, payload.node_id, [(None, s["person_id"]) for s in seen])
+    except Exception:  # noqa: BLE001 - attendance is already saved
+        logger.exception("zone log failed")
     for s in seen:
         events_feed.publish({
             "node_id": payload.node_id, "participant_id": s["participant_id"],

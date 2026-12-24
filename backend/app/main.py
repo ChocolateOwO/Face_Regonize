@@ -35,6 +35,7 @@ from app.services import maintenance, settings_cache
 from app.services.photo_processing_service import run_retention_cleanup
 from app.services import visitor_service
 from app.api import visitors as visitors_api
+from app.api import zones as zones_api
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -228,6 +229,7 @@ app.include_router(local_video_drive.router)
 app.include_router(local_video_experiment.router)
 app.include_router(scan_settings.router)
 app.include_router(visitors_api.router)
+app.include_router(zones_api.router)
 
 
 @app.get("/api/health")

@@ -1,0 +1,54 @@
+"""Set up what each CCTV camera is for, and read who passed where."""
+from __future__ import annotations
+
+from datetime import datetime
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from sqlmodel import Session
+
+from app.auth.deps import get_current_user, require_admin
+from app.database.db import get_session
+from app.models.models import User
+from app.services import zone_service
+
+router = APIRouter(prefix="/api/zones", tags=["zones"])
+
+
+@router.get("/cameras")
+def read_cameras(session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    return zone_service.setup(session)
+
+
+@router.put("/cameras/{camera}")
+def write_camera(camera: str, entry: dict = Body(...), session: Session = Depends(get_session),
+                 user: User = Depends(require_admin)):
+    try:
+        return zone_service.save_camera(session, camera, entry)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/cameras/{camera}")
+def delete_camera(camera: str, session: Session = Depends(get_session), user: User = Depends(require_admin)):
+    zone_service.remove_camera(session, camera)
+    return {"removed": camera}
+
+
+@router.post("/test-link")
+def test_link(link: dict = Body(...), user: User = Depends(require_admin)):
+    """Send one message marked as a test, so the other side can ignore it."""
+    try:
+        url = zone_service._link({"type": "app", "url": link.get("url"), "name": ""})["url"]
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        status = zone_service.send(url, {"event": "test", "at": datetime.now().isoformat()})
+    except Exception as exc:  # noqa: BLE001 - say why to the person setting it up
+        return {"ok": False, "detail": str(exc)[:200]}
+    return {"ok": True, "detail": f"answered {status}"}
+
+
+@router.get("/passes")
+def read_passes(zone: str | None = None, limit: int = 100, session: Session = Depends(get_session),
+                user: User = Depends(get_current_user)):
+    return zone_service.passes(session, zone, limit)

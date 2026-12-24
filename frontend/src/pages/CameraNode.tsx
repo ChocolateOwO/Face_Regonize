@@ -8,6 +8,7 @@ import {
   videoConstraints,
   type CameraDevice,
 } from "../api/cameras";
+import CameraSetup from "../components/CameraSetup";
 import { Badge, Button, Card, Input, PageHeader } from "../components/ui";
 import { reportObservation, type AgentScan } from "../nodeObservation";
 import { fetchHubCameras, hubDevOf, isHubDevice, openHubCamera, type HubStreamHandle } from "../hubStream";
@@ -1501,6 +1502,8 @@ function MultiCameraStation({
         </div>
       </div>
 
+      <CameraSetup cameras={cards.map((c) => ({ id: c.cameraId, label: selections.find((v) => v.cameraId === c.cameraId)?.label ?? c.cameraId }))} />
+
       {detailCard && (
         <CameraDetailModal
           card={detailCard}
@@ -2190,6 +2193,7 @@ function SingleCameraStation({
           {recordError && <Card className="border-red-200 bg-red-50 text-sm text-red-700">{recordError}</Card>}
         </div>
       </div>
+      <CameraSetup cameras={[{ id: config.node_id, label: config.camera_label || config.display_name }]} />
     </div>
   );
 };

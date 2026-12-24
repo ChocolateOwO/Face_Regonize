@@ -559,6 +559,19 @@ class VisitorVisit(SQLModel, table=True):
     last_snapshot_at: datetime = Field(default_factory=datetime.now)
 
 
+class ZonePass(SQLModel, table=True):
+    """Somebody arriving at a set-up camera's zone. Holds no name: the name is
+    looked up when read, so deleting a person leaves nothing behind."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    zone: str = Field(index=True)
+    camera_id: str
+    visitor_id: str | None = Field(default=None, index=True)
+    person_id: str | None = Field(default=None, index=True)
+    at: datetime = Field(default_factory=datetime.now, index=True)
+    last_seen_at: datetime = Field(default_factory=datetime.now)
+
+
 class RewardClaim(SQLModel, table=True):
     id: str = Field(default_factory=new_id, primary_key=True)
     visitor_id: str = Field(foreign_key="visitor.id", index=True)
