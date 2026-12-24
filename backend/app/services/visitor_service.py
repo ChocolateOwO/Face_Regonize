@@ -431,7 +431,8 @@ def crop_face(image, bbox):
 
 def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: float,
             face_px: float, person_id: str | None, crop=None, now: datetime | None = None,
-            still: bool = False, bbox=None, frontal: bool = True) -> str | None:
+            still: bool = False, bbox=None, frontal: bool = True,
+            keep: bool = True) -> str | None:
     """Record one face from a live camera. Returns the codename, or None."""
     cfg = get_settings(session)
     if not cfg["enabled"] or (person_id and declined(session, person_id)):
@@ -491,20 +492,21 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
         early = held < min(EARLY_SAMPLES, cfg["max_samples"])
         if good and frontal and (not held or ((due or early or score < NEW_ANGLE) and score >= cfg["learn_threshold"])
                                  and _surely(session, visitor, embedding, cfg)):
-            _add_sample(session, visitor, embedding, crop, det_score * min(face_px, 400) / 400, cfg)
+            _add_sample(session, visitor, embedding, crop if keep else None, det_score * min(face_px, 400) / 400, cfg)
         session.commit()
         if bbox is not None and not still:
             _tracks[(camera, visitor.id)] = (tuple(bbox), now)
         if visitor.person_id:
             visitor = _fold(session, visitor.person_id) or visitor
-        else:
+        elif keep:
             file_samples(session, visitor)
         if not still:
             _remember(cfg["zones"].get(camera, camera), visitor.id, now, face_px, crop, embedding)
         return visitor.codename
 
 
-def observe_frame(session: Session, camera: str, image, faces, matches, scale, still: bool = False) -> list[dict]:
+def observe_frame(session: Session, camera: str, image, faces, matches, scale, still: bool = False,
+                  keep: bool = True) -> list[dict]:
     """observe() for every face a look already detected: one {"codename"} per
     face, in the same order. Faces are never detected or embedded again."""
     out = []
@@ -512,7 +514,7 @@ def observe_frame(session: Session, camera: str, image, faces, matches, scale, s
         bbox = [v / scale for v in face.bbox]
         out.append({"codename": observe(
             session, camera=camera, embedding=face.embedding, det_score=face.det_score,
-            face_px=bbox[2] - bbox[0], person_id=match[0], still=still, bbox=bbox,
+            face_px=bbox[2] - bbox[0], person_id=match[0], still=still, bbox=bbox, keep=keep,
             frontal=is_frontal(getattr(face, "kps", None), face.bbox),
             crop=crop_face(image, bbox))})
     return out

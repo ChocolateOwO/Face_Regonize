@@ -35,8 +35,9 @@ class LookCodenameTests(ContractCase):
             point_service.save_setup(s, "Booth", {"pick": True})
         self.robot = self.login("robot-hub", ROBOT_PASSWORD)
 
-    def look(self, source):
-        status, out = self.call("POST", "/api/look", self.robot, *multipart({"photo": jpeg(), "source": source}))
+    def look(self, source, keep=True):
+        fields = {"photo": jpeg(), "source": source, **({"keep": "true"} if keep else {})}
+        status, out = self.call("POST", "/api/look", self.robot, *multipart(fields))
         self.assertEqual(status, 200, out)
         return out
 
@@ -62,11 +63,21 @@ class LookCodenameTests(ContractCase):
         self.assertIs(out["kept"], True)
         self.check_counted({f["codename"] for f in out["faces"]})
 
+    def test_without_keep_it_counts_but_writes_no_picture(self):
+        first = self.look("cam-1", keep=False)
+        second = self.look("cam-1", keep=False)
+        self.assertIs(first["kept"], False)
+        codes = {f["codename"] for f in first["faces"]}
+        self.assertEqual(codes, {f["codename"] for f in second["faces"]})
+        self.check_counted(codes)
+        self.assertEqual([p for p in self.storage.rglob("*") if p.is_file() and p.suffix == ".jpg"], [])
+
     def test_batch_is_recorded_the_same_way(self):
         boundary = "----lookbatch"
         body = (f'--{boundary}\r\nContent-Disposition: form-data; name="photos"; filename="f.jpg"\r\n'
                 f"Content-Type: image/jpeg\r\n\r\n".encode() + jpeg() +
                 f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="sources"\r\n\r\ncam-1\r\n'
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"keep\"\r\n\r\ntrue\r\n"
                 f"--{boundary}--\r\n".encode())
         status, out = self.call("POST", "/api/look/batch", self.robot, body,
                                 f"multipart/form-data; boundary={boundary}")

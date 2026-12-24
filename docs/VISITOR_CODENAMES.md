@@ -174,8 +174,10 @@ twice until an admin merges them.
 ## Cameras that post to `/api/look`
 
 A camera that is set up in a zone is treated the same: `/api/look` and `/api/look/batch` add a
-`codename` to every face, record the visit, keep face pictures and feed the point's counts and
-who-is-playing list; `kept` is true. Other sources, and tracking off, record nothing.
+`codename` to every face, record the visit and feed the point's counts and who-is-playing list.
+No picture is written and `kept` is false, unless the sender adds `keep=true`: then face pictures
+are kept as for `/api/visitors/identify`. A codename seen only without `keep` stores its face
+numbers (not a picture). Other sources, and tracking off, record nothing.
 
 ## For games and photobooths
 

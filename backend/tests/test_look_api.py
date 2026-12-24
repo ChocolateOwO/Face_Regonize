@@ -202,7 +202,7 @@ class OpenApiTests(unittest.TestCase):
         self.assertIn("/api/look", spec["paths"])
         ref = spec["paths"]["/api/look"]["post"]["requestBody"]["content"]["multipart/form-data"]["schema"]["$ref"]
         props = spec["components"]["schemas"][ref.rsplit("/", 1)[1]]["properties"]
-        self.assertEqual(set(props), {"photo", "source", "want"})
+        self.assertEqual(set(props), {"photo", "source", "want", "keep"})
 
 
 class EngineLockTimeoutTests(unittest.TestCase):

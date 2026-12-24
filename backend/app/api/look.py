@@ -54,7 +54,7 @@ def log_zone(source: str | None, faces: list[dict]) -> None:
         logger.exception("zone log failed")
 
 
-def codenames_for(source: str | None):
+def codenames_for(source: str | None, keep: bool = False):
     """look()'s on_faces for a camera set up in Places and linked apps while
     codenames are on, so its visits are counted and the point knows who is in
     front of it. None for every other camera. Never breaks a look."""
@@ -72,7 +72,7 @@ def codenames_for(source: str | None):
     def codenames(image, faces, matches, scale):
         try:
             with Session(engine) as session:
-                return visitor_service.observe_frame(session, camera, image, faces, matches, scale)
+                return visitor_service.observe_frame(session, camera, image, faces, matches, scale, keep=keep)
         except Exception:  # noqa: BLE001
             logger.exception("codenames for a look failed")
             return []
@@ -95,14 +95,14 @@ def look(
                                                 "turn on the live model. Stored only as a zone log "
                                                 "when an admin set this camera up."),
     want: Literal["faces", "persons"] = Form("faces", description="'persons' is reserved and not implemented."),
+    keep: bool = Form(False, description="Also keep face pictures for the codenames."),
     user: User = Depends(get_api_client),
 ):
     """Detect and identify every face in one JPEG. No one is checked in. Only
     when an admin set the `source` camera up in Places and linked apps: who was
     there and when is logged, and its links are told. With codenames on, such a
-    camera also records the visit, gives each face a `codename` and keeps face
-    pictures for it, as /api/visitors/identify does; `kept` says so. Otherwise
-    no picture is saved. Faces are sorted largest first; boxes are
+    camera also records the visit and gives each face a `codename`. No picture
+    is saved unless the sender asks with keep=true; `kept` says what happened. Faces are sorted largest first; boxes are
     [x1, y1, x2, y2] normalized to 0-1. Unknown faces carry no identity.
 
     400 not a readable JPEG · 401 bad token · 413 too large (bytes or pixels)
@@ -114,10 +114,10 @@ def look(
     data = photo.file.read(look_service.MAX_PHOTO_BYTES + 1)
     try:
         result = look_service.look(data, source=source, user_id=getattr(user, "id", None),
-                                   on_faces=codenames_for(source))
+                                   on_faces=codenames_for(source, keep))
     except look_service.LookError as exc:
         raise _http_error(exc) from exc
-    result["kept"] = _kept(result)
+    result["kept"] = keep and _kept(result)
     log_zone(source, result["faces"])
     if source:
         logger.debug("look source=%s faces=%d took_ms=%.1f",
@@ -129,6 +129,7 @@ def look(
 def look_batch(
     photos: list[UploadFile] = File(..., description=f"1-{look_service.MAX_BATCH} JPEG frames, each at most 2 MiB."),
     sources: list[str] | None = Form(None, description="One camera label per photo, in the same order (optional)."),
+    keep: bool = Form(False, description="Also keep face pictures for the codenames."),
     user: User = Depends(get_api_client),
 ):
     """Several frames in one request, each from its own camera. One turn on
@@ -145,12 +146,12 @@ def look_batch(
     items = [(p.file.read(look_service.MAX_PHOTO_BYTES + 1), (sources[i] if sources else None) or None)
              for i, p in enumerate(photos)]
     try:
-        result = look_service.look_batch(items, user_id=getattr(user, "id", None), on_faces_for=codenames_for)
+        result = look_service.look_batch(items, user_id=getattr(user, "id", None), on_faces_for=lambda source: codenames_for(source, keep))
     except look_service.LookError as exc:
         raise _http_error(exc) from exc
     for item in result["items"]:
         if item.get("status") == 200:
-            item["kept"] = _kept(item)
+            item["kept"] = keep and _kept(item)
             log_zone(item.get("source"), item.get("faces") or [])
     return result
 
