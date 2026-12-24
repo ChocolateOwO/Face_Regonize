@@ -1716,6 +1716,8 @@ function SingleCameraStation({
   const [recordError, setRecordError] = useState("");
   const [cctvStatus, setCctvStatus] = useState<"idle" | "publishing" | "error">("idle");
   const [flash, setFlash] = useState<FlashEntry[]>([]);
+  // Every face of the last scan, drawn over the picture.
+  const [seen, setSeen] = useState<{ w: number; h: number; faces: { bbox: number[]; label: string; known: boolean }[] } | null>(null);
   const [facesLastSeen, setFacesLastSeen] = useState(0);
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1784,6 +1786,7 @@ function SingleCameraStation({
     flashTimersRef.current.clear();
     setFlash([]);
     stopCctvPublish();
+    setSeen(null);
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
       recorderRef.current.stop();
     }
@@ -1835,6 +1838,16 @@ function SingleCameraStation({
       const data = await apiPostForm("/api/node/recognize-central", form);
       setCentralOnline(true);
       setFacesLastSeen(data.faces_total);
+      const video = videoRef.current;
+      if (video && activeRef.current) {
+        setSeen({
+          w: video.videoWidth, h: video.videoHeight,
+          faces: (data.results ?? []).map((r: { bbox: number[]; status: string; name?: string; codename?: string | null }) => ({
+            bbox: r.bbox, known: r.status === "matched",
+            label: (r.status === "matched" ? r.name : r.codename) || "Unknown",
+          })),
+        });
+      }
       const people: PersonResult[] = (data.results ?? [])
         .filter((r: { status: string }) => r.status === "matched")
         .map((r: { person_id: string; participant_id: string; name?: string; first_name?: string; checkin_status: string }) => ({
@@ -2031,6 +2044,22 @@ function SingleCameraStation({
       <div className="grid lg:grid-cols-[1fr_320px] gap-4">
         <Card className="relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0">
           <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-contain" style={{ transform: "scaleX(-1)" }} />
+          {cameraState === "on" && seen && (
+            <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
+              {seen.faces.map((face, i) => {
+                const [x1, y1, x2, y2] = face.bbox;
+                const left = seen.w - x2; // the preview is mirrored
+                const color = face.known ? "#22c55e" : "#facc15";
+                return (
+                  <g key={i}>
+                    <rect x={left} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={seen.w / 400} />
+                    <text x={left} y={Math.max(y1 - seen.w / 160, seen.w / 40)} fill={color} fontSize={seen.w / 40}
+                      stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{face.label}</text>
+                  </g>
+                );
+              })}
+            </svg>
+          )}
           {cameraState === "off" && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-black/80 text-white p-6 text-center">
               <div className="text-lg font-semibold">CAMERA OFF</div>

@@ -156,7 +156,9 @@ def _persist_recognition(file_bytes: bytes, filename: str, user_id: str, thresho
                     "call_as": addresses.get(person_id),
                     "tags": tags.get(person_id, []),
                 })
-    _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes)
+    # A camera station already recorded its faces, to answer with codenames.
+    if source_kind != "node_central":
+        _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes)
     t_db = time.perf_counter()
     logger.info(
         "background persist: image_save=%.0fms db_write=%.0fms (both async — did not add to response latency)",
@@ -165,20 +167,23 @@ def _persist_recognition(file_bytes: bytes, filename: str, user_id: str, thresho
     )
 
 
-def _record_visitors(file_bytes, camera, faces, matches, bboxes) -> None:
-    """Codename tracking (off by default). Never allowed to break a check-in."""
+def _record_visitors(file_bytes, camera, faces, matches, bboxes) -> list:
+    """One codename (or None) per face; empty when tracking is off.
+
+    Tracking is off by default and never allowed to break a check-in."""
     try:
         with Session(engine) as session:
             if not visitor_service.get_settings(session)["enabled"]:
-                return
+                return []
             image = storage_service.decode_image(file_bytes)
-            for face, match, bbox in zip(faces, matches, bboxes):
-                visitor_service.observe(
+            return [visitor_service.observe(
                     session, camera=camera, embedding=face.embedding, det_score=face.det_score,
                     face_px=bbox[2] - bbox[0], person_id=match[0],
                     crop=visitor_service.crop_face(image, bbox))
+                for face, match, bbox in zip(faces, matches, bboxes)]
     except Exception:  # noqa: BLE001
         logger.exception("visitor tracking failed")
+        return []
 
 
 def run_recognition(
@@ -338,6 +343,11 @@ def run_recognition(
             "model_name": MODEL_NAME,
             "registered_faces_indexed": recognition_index.size(),
         }
+
+    if persist and source_kind == "node_central":
+        codes = _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes)
+        for entry, code in zip(results, codes):
+            entry["codename"] = code
 
     if persist:
         background_tasks.add_task(_persist_recognition, file_bytes, filename, user_id, threshold, faces, matches, scaled_bboxes, new_person_ids, activity_id, feed_node_id, source_kind)

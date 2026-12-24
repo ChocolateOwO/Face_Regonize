@@ -241,6 +241,15 @@ class DefaultBehaviourTests(PersistCase):
         with Session(self.engine) as s:
             self.assertEqual(s.exec(select(Upload)).one().filename, "MOBILE-01_scan.jpg")
 
+    def test_station_gets_codenames_once_per_face(self):
+        self.faces = [face(0), face(None, 40)]
+        seen = []
+        with patch.object(recognition, "_record_visitors",
+                          side_effect=lambda *a: seen.append(a) or ["Red-Fox-1", None]):
+            result, _ = self.central()
+        self.assertEqual([r["codename"] for r in result["results"]][:1], ["Red-Fox-1"])
+        self.assertEqual(len(seen), 1)  # not recorded again in the background
+
     def test_recognize_central_second_scan_is_already(self):
         self.faces = [face(0)]
         self.central()

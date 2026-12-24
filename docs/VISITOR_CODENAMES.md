@@ -55,6 +55,13 @@ candidate. Margin 0.05 to 0.15 and 3 or 5 frames gave the same counts.
 detection (126 registrations, this PC). Live camera delay is not measured.
 One pair of registrations scores 0.75: possibly the same person registered twice.
 
+## On the CCTV page
+
+A **Central inference** station draws a box on every face: the registered name (green),
+else the codename, else "Unknown" (yellow). "Unknown" is a face that is too small, poor,
+unsure, or not yet seen in enough frames. A **Local Agent** station does not record
+codenames: it needs `node_agent.py` and Start Detection, and sends only registered people.
+
 ## For games and photobooths
 
 `POST /api/visitors/identify` (form fields `photo` JPEG up to 2 MiB, `source`
