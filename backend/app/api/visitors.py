@@ -87,7 +87,8 @@ def identify(photo: UploadFile = File(..., description="JPEG, at most 2 MiB."),
             bbox = [v / scale for v in face.bbox]
             out.append({"codename": visitor_service.observe(
                 session, camera=camera, embedding=face.embedding, det_score=face.det_score,
-                face_px=bbox[2] - bbox[0], person_id=match[0], still=still,
+                face_px=bbox[2] - bbox[0], person_id=match[0], still=still, bbox=bbox,
+                frontal=visitor_service.is_frontal(getattr(face, "kps", None), face.bbox),
                 crop=visitor_service.crop_face(image, bbox))})
         return out
 
@@ -134,6 +135,16 @@ def unlink(codename: str, session: Session = Depends(get_session), user: User = 
     session.add(visitor)
     session.commit()
     return {"linked": False}
+
+
+@router.post("/{codename}/merge")
+def merge(codename: str, into: str = Body(..., embed=True), session: Session = Depends(get_session),
+          user: User = Depends(require_admin)):
+    try:
+        visitor_service.merge(session, _get(session, codename), _get(session, into))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"merged_into": into}
 
 
 @router.post("/{codename}/reward")

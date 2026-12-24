@@ -189,6 +189,16 @@ export default function Visitors() {
     }
   }
 
+  async function merge(codename: string, into: string) {
+    if (!confirm(`Are ${codename} and ${into} the same person? ${codename} will be folded into ${into}. This cannot be undone.`)) return;
+    try {
+      await apiPostJson(`/api/visitors/${encodeURIComponent(codename)}/merge`, { into });
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not merge");
+    }
+  }
+
   return (
     <div>
       <PageHeader title="Visitors" subtitle="Faces seen by the live cameras, by codename and zone" />
@@ -245,6 +255,23 @@ export default function Visitors() {
                         </button>
                       ))}
                     </div>
+                  )}
+                  {isAdmin && (visitors?.length ?? 0) > 1 && (
+                    <select
+                      value=""
+                      onChange={(e) => e.target.value && merge(v.codename, e.target.value)}
+                      aria-label={`Merge ${v.codename} into another codename`}
+                      className="mt-2 block min-h-8 max-w-full rounded-lg border border-gray-300 px-2 text-xs text-gray-600"
+                    >
+                      <option value="">Same person as…</option>
+                      {(visitors || [])
+                        .filter((o) => o.codename !== v.codename)
+                        .map((o) => (
+                          <option key={o.codename} value={o.codename}>
+                            {o.name ? `${o.name} (${o.codename})` : o.codename}
+                          </option>
+                        ))}
+                    </select>
                   )}
                   {isAdmin && v.person_id && (
                     <button onClick={() => unlink(v.codename)} className="text-xs text-gray-500 hover:underline mt-1">

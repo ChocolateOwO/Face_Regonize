@@ -552,10 +552,12 @@ def status() -> dict:
 
 
 class DetectedFace:
-    def __init__(self, embedding: np.ndarray, bbox: tuple[float, float, float, float], det_score: float):
+    def __init__(self, embedding: np.ndarray, bbox: tuple[float, float, float, float], det_score: float,
+                 kps: np.ndarray | None = None):
         self.embedding = embedding
         self.bbox = bbox
         self.det_score = det_score
+        self.kps = kps  # eyes, nose, mouth corners; same coordinates as bbox
 
 
 def resize_for_detection(image_bgr: np.ndarray, max_side: int = 960) -> tuple[np.ndarray, float]:
@@ -626,6 +628,7 @@ def detect_faces(image_bgr: np.ndarray, timings: dict | None = None,
             embedding=face.normed_embedding.astype(np.float32),
             bbox=tuple(face.bbox.tolist()),
             det_score=float(face.det_score),
+            kps=getattr(face, "kps", None),
         )
         for face in faces
     ]
@@ -679,7 +682,8 @@ def detect_faces_batch(images: list[np.ndarray], timings: dict | None = None,
             k += 1
             norm = float(np.linalg.norm(emb)) or 1.0
             found.append(DetectedFace(embedding=(emb / norm).astype(np.float32),
-                                      bbox=tuple(face.bbox.tolist()), det_score=float(face.det_score)))
+                                      bbox=tuple(face.bbox.tolist()), det_score=float(face.det_score),
+                                      kps=getattr(face, "kps", None)))
         out.append(found)
     return out
 

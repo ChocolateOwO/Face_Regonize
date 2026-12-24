@@ -40,12 +40,13 @@ class VisitorTest(unittest.TestCase):
         self.s = Session(engine)
         self.addCleanup(self.s.close)
         vs._pending.clear()
+        vs._tracks.clear()
         vs.save_settings(self.s, {"enabled": True, "new_frames": 1})
 
-    def see(self, emb, at=0, person_id=None, camera="cam1", px=200.0):
+    def see(self, emb, at=0, person_id=None, camera="cam1", px=200.0, **more):
         return vs.observe(self.s, camera=camera, embedding=emb, det_score=0.9, face_px=px,
                           person_id=person_id, crop=np.zeros((50, 50, 3), np.uint8),
-                          now=T0 + timedelta(seconds=at))
+                          now=T0 + timedelta(seconds=at), **more)
 
     def rows(self, model):
         return self.s.exec(select(model)).all()
@@ -65,6 +66,57 @@ class VisitorTest(unittest.TestCase):
         self.see(face(2), at=10)  # same number of pictures as before, but not the same ones
         self.assertNotEqual(self.see(face(1), at=20), first)
         self.assertEqual(len(self.rows(Visitor)), 2)
+
+    def test_turned_head_keeps_its_codename_and_teaches_nothing(self):
+        here, turned = (100, 100, 300, 350), (130, 100, 320, 350)
+        first = self.see(face(1), bbox=here)
+        self.assertEqual(self.see(face(2), at=1, bbox=turned, frontal=False), first)
+        self.assertEqual(self.see(face(3), at=3, bbox=turned, frontal=False), first)
+        self.assertEqual(len(self.rows(Visitor)), 1)
+        self.assertEqual(len(self.rows(VisitorSample)), 1)
+
+    def test_side_face_never_starts_a_codename(self):
+        self.assertIsNone(self.see(face(1), bbox=(0, 0, 200, 250), frontal=False))
+        self.assertEqual(self.rows(Visitor), [])
+
+    def test_place_alone_never_joins_two_people(self):
+        here = (100, 100, 300, 350)
+        first = self.see(face(1), bbox=here)
+        # a clear look at somebody else standing in the same place
+        second = self.see(face(2), at=1, bbox=here)
+        self.assertNotEqual(second, first)
+        # a side face somewhere else, or long after, or on another camera
+        self.assertIsNone(self.see(face(3), at=1, bbox=(600, 100, 800, 350), frontal=False))
+        self.assertIsNone(self.see(face(3), at=60, bbox=here, frontal=False))
+        self.assertIsNone(self.see(face(3), at=1, bbox=here, frontal=False, camera="cam2"))
+
+    def test_merge_folds_one_codename_into_another(self):
+        a = self.see(face(1))
+        b = self.see(face(2), at=600, camera="cam2")
+        rows = {v.codename: v for v in self.rows(Visitor)}
+        vs.merge(self.s, rows[b], rows[a])
+        self.assertEqual([v.codename for v in self.rows(Visitor)], [a])
+        self.assertEqual(len(self.rows(VisitorVisit)), 2)
+        self.assertEqual(self.see(face(2), at=700), a)  # both looks are known now
+        for sample in self.rows(VisitorSample):
+            self.assertTrue((vs.STORAGE_PATH / sample.image_path).exists())
+
+    def test_merge_refuses_two_different_participants(self):
+        a, b = self.see(face(1)), self.see(face(2), at=600)
+        rows = {v.codename: v for v in self.rows(Visitor)}
+        rows[a].person_id, rows[b].person_id = "p1", "p2"
+        with self.assertRaises(ValueError):
+            vs.merge(self.s, rows[a], rows[b])
+        with self.assertRaises(ValueError):
+            vs.merge(self.s, rows[a], rows[a])
+
+    def test_landmarks_tell_front_from_side(self):
+        box = (0, 0, 200, 250)
+        front = [(60, 100), (140, 100), (100, 145), (70, 185), (130, 185)]
+        side = [(150, 100), (158, 100), (185, 145), (150, 185), (158, 185)]
+        self.assertTrue(vs.is_frontal(np.array(front), box))
+        self.assertFalse(vs.is_frontal(np.array(side), box))
+        self.assertTrue(vs.is_frontal(None, box))
 
     def test_off_by_default_setting(self):
         self.assertFalse(vs.DEFAULTS["enabled"])

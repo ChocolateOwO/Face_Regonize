@@ -65,6 +65,55 @@ _pending: list[list] = []
 PENDING_SECONDS = 15
 EARLY_SAMPLES = 5  # keep learning at once until a new codename has this many pictures
 
+# Where each codename's face was last, so a head that turns away keeps its
+# codename: (camera, visitor_id) -> (bbox, last seen). In memory only.
+_tracks: dict[tuple[str, str], tuple] = {}
+TRACK_SECONDS = 3
+TRACK_OVERLAP = 0.3
+
+
+def is_frontal(kps, bbox) -> bool:
+    """True when the face looks at the camera. A side view gives an embedding
+    that matches nobody, not even its owner, so it must never start a codename
+    or be kept as a picture of one. No landmarks = cannot tell = True."""
+    if kps is None:
+        return True
+    left, right, nose, m1, m2 = np.asarray(kps, dtype=float)
+    eyes = right - left
+    width = float(np.linalg.norm(eyes))
+    height = bbox[3] - bbox[1]
+    if not height or width < 0.22 * height:
+        return False  # both eyes nearly on top of each other
+    across = eyes / width
+    down = np.array([-across[1], across[0]])
+    mid = (left + right) / 2
+    mouth = float(((m1 + m2) / 2 - mid) @ down)
+    if mouth <= 0:
+        return False
+    sideways = float((nose - left) @ across) / width   # 0.5 = nose between the eyes
+    updown = float((nose - mid) @ down) / mouth        # 0.5 = nose halfway to mouth
+    return 0.25 <= sideways <= 0.75 and 0.2 <= updown <= 0.85
+
+
+def _overlap(a, b) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    both = w * h
+    return both / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both)
+
+
+def _tracked(session: Session, camera: str, bbox, now: datetime):
+    """The codename whose face was in this place a moment ago, if any."""
+    best, found = TRACK_OVERLAP, None
+    for key, (box, seen) in list(_tracks.items()):
+        if now - seen > timedelta(seconds=TRACK_SECONDS):
+            del _tracks[key]
+        elif key[0] == camera and _overlap(box, bbox) > best:
+            best, found = _overlap(box, bbox), key[1]
+    return session.get(Visitor, found) if found else None
+
 
 def get_settings(session: Session) -> dict:
     row = session.get(Setting, SETTING_KEY)
@@ -295,7 +344,7 @@ def crop_face(image, bbox):
 
 def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: float,
             face_px: float, person_id: str | None, crop=None, now: datetime | None = None,
-            still: bool = False) -> str | None:
+            still: bool = False, bbox=None, frontal: bool = True) -> str | None:
     """Record one face from a live camera. Returns the codename, or None."""
     cfg = get_settings(session)
     if not cfg["enabled"] or (person_id and declined(session, person_id)):
@@ -313,6 +362,8 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
                                    .order_by(Visitor.created_at)).first()
             if visitor:
                 score = 1.0  # already theirs, and this frame clearly shows them
+        if not visitor and not frontal and bbox is not None:
+            visitor = _tracked(session, camera, bbox, now)  # their head turned
         if not visitor:
             scores = _scores(session, embedding)
             if scores:
@@ -320,17 +371,22 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
                 score = scores[best_id]
                 if score >= cfg["match_threshold"]:
                     visitor = session.get(Visitor, best_id)
+            # Unsure who: keep the codename that was just here. A clear look at
+            # a stranger is never given the codename of whoever stood there.
+            stranger = good and frontal and score < cfg["new_threshold"]
+            if not visitor and bbox is not None and not stranger:
+                visitor = _tracked(session, camera, bbox, now)
             if visitor and person_id and visitor.person_id and visitor.person_id != person_id:
                 visitor = None  # belongs to somebody else; do not mix two people
             if not visitor:
-                if not good or (not person_id and score >= cfg["new_threshold"]):
+                if not (good and frontal) or (not person_id and score >= cfg["new_threshold"]):
                     return None  # poor picture, or too close to somebody to call new
                 if not (person_id or still) and not _confirmed(embedding, now, cfg):
                     return None  # not seen often enough yet
                 visitor = Visitor(codename=_new_codename(session), created_at=now)
                 score = 1.0
         # The codename answers at once; the name waits until several frames agree.
-        if good and not visitor.person_id and not visitor.staff_only:
+        if good and frontal and not visitor.person_id and not visitor.staff_only:
             votes = _votes.setdefault(visitor.id, deque(maxlen=2 * cfg["link_frames"]))
             votes.append(seen_as)
             agreed = _agreed(votes, cfg["link_frames"])
@@ -344,10 +400,47 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
         held = len(session.exec(select(VisitorSample.id)
                                 .where(VisitorSample.visitor_id == visitor.id)).all())
         early = held < min(EARLY_SAMPLES, cfg["max_samples"])
-        if good and (not held or ((due or early) and score >= cfg["learn_threshold"])):
+        if good and frontal and (not held or ((due or early) and score >= cfg["learn_threshold"])):
             _add_sample(session, visitor, embedding, crop, det_score * min(face_px, 400) / 400, cfg)
         session.commit()
+        if bbox is not None and not still:
+            _tracks[(camera, visitor.id)] = (tuple(bbox), now)
         return visitor.codename
+
+
+def merge(session: Session, source: Visitor, into: Visitor) -> None:
+    """Staff say two codenames are one person: `into` takes the pictures, visits,
+    reward claims and name of `source`, which goes. Never done automatically."""
+    if source.id == into.id:
+        raise ValueError("choose two different codenames")
+    if source.person_id and into.person_id and source.person_id != into.person_id:
+        raise ValueError("they are linked to different participants; unlink the wrong one first")
+    with _lock:
+        folder = _folder(into.id)
+        for sample in session.exec(select(VisitorSample)
+                                   .where(VisitorSample.visitor_id == source.id)).all():
+            if sample.image_path and (STORAGE_PATH / sample.image_path).exists():
+                folder.mkdir(parents=True, exist_ok=True)
+                (STORAGE_PATH / sample.image_path).replace(folder / f"{sample.id}.jpg")
+                sample.image_path = f"visitors/{into.id}/{sample.id}.jpg"
+            sample.visitor_id = into.id
+            sample.created_at = datetime.now()  # so the copy in memory is read again
+            session.add(sample)
+        for model in (VisitorVisit, RewardClaim):
+            for row in session.exec(select(model).where(model.visitor_id == source.id)).all():
+                row.visitor_id = into.id
+                session.add(row)
+        into.person_id = into.person_id or source.person_id
+        into.staff_only = into.staff_only or source.staff_only
+        into.created_at = min(into.created_at, source.created_at)
+        into.last_seen_at = max(into.last_seen_at, source.last_seen_at)
+        session.add(into)
+        _votes.pop(source.id, None)
+        for key in [k for k in _tracks if k[1] == source.id]:
+            del _tracks[key]
+        session.delete(source)
+        session.commit()
+        shutil.rmtree(_folder(source.id), ignore_errors=True)
 
 
 def link_person(session: Session, person_id: str, cfg: dict | None = None) -> list[str]:

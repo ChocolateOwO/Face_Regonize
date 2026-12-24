@@ -55,6 +55,20 @@ candidate. Margin 0.05 to 0.15 and 3 or 5 frames gave the same counts.
 detection (126 registrations, this PC). Live camera delay is not measured.
 One pair of registrations scores 0.75: possibly the same person registered twice.
 
+## Turned heads and duplicate codenames
+
+A side view gives an embedding that matches nobody, not even its owner (measured on one
+person, 2026-12-24: side against front 0.04 to 0.16, front against front 0.70 to 1.0).
+So a face that does not look at the camera (judged from the 5 landmarks) never starts a
+codename, is never kept as a picture and never votes for a name. It keeps the codename
+that was in the same place on the same camera within 3 seconds, else it is "Unknown".
+A clear front view of a stranger is never given a codename by place alone.
+
+If one person still holds two codenames, an admin picks "Same person as..." on the
+Visitors page. Pictures, visits and reward claims move across and the other codename is
+deleted (this cannot be undone). It is refused when the two are linked to different
+participants. Nothing is ever merged automatically.
+
 ## On the CCTV page
 
 A **Central inference** station draws a box on every face: the registered name (green),

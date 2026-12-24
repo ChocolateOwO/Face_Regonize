@@ -178,7 +178,8 @@ def _record_visitors(file_bytes, camera, faces, matches, bboxes) -> list:
             image = storage_service.decode_image(file_bytes)
             return [visitor_service.observe(
                     session, camera=camera, embedding=face.embedding, det_score=face.det_score,
-                    face_px=bbox[2] - bbox[0], person_id=match[0],
+                    face_px=bbox[2] - bbox[0], person_id=match[0], bbox=bbox,
+                    frontal=visitor_service.is_frontal(getattr(face, "kps", None), face.bbox),
                     crop=visitor_service.crop_face(image, bbox))
                 for face, match, bbox in zip(faces, matches, bboxes)]
     except Exception:  # noqa: BLE001
