@@ -38,21 +38,32 @@ import { fetchHubCameras, hubDevOf, isHubDevice, openHubCamera, type HubStreamHa
 type InferenceMode = "local" | "central";
 type NodeMode = "tap" | "always";
 
-interface PersonResult {
-  person_id: string;
-  participant_id?: string;
-  name: string;
-  checkin: "new" | "already";
-}
-interface FlashEntry extends PersonResult {
+// One stay in front of a station's camera, for its Recent Detections list.
+interface Stay {
   key: number;
-  leaving: boolean;
+  label: string;
+  known: boolean; // a registered participant
+  first: number;
+  last: number;
+  left: boolean;
 }
-type FlashTimer = { key: number; expireId: number; removeId: number };
+
+const STAY_GAP_MS = 5000; // unseen this long = gone out
+const UNKNOWN_AFTER_MS = 2000; // shorter than this is a face not yet recognised, not a visitor
+const STAYS_MAX = 30;
+
+function trackStays(stays: Stay[], faces: { label: string; known: boolean }[], now: number): Stay[] {
+  let next = stays.map((v) => (!v.left && now - v.last > STAY_GAP_MS ? { ...v, left: true } : v));
+  for (const f of faces) {
+    const open = next.find((v) => !v.left && v.label === f.label);
+    if (open) next = next.map((v) => (v === open ? { ...v, last: now } : v));
+    else next = [{ key: (next[0]?.key ?? 0) + 1, label: f.label, known: f.known, first: now, last: now, left: false }, ...next];
+  }
+  // A short "Unknown" that never turned into anything is dropped once it is over.
+  return next.filter((v) => !(v.left && v.label === "Unknown" && v.last - v.first < UNKNOWN_AFTER_MS)).slice(0, STAYS_MAX);
+}
 
 const FLASH_MS = 5000;
-const FLASH_FADE_MS = 400;
-const FLASH_MAX = 7;
 const SCAN_DELAY_MS = 400; // a station is unattended and long-running — gentler than the kiosk's 200ms
 const BOX_DELAY_MS = 30; // central station: pause between the box-only scans
 const HEARTBEAT_MS = 3000;
@@ -483,9 +494,7 @@ interface LiveFeedEntryInternal {
   rowExpireTimerId: number | null;
 }
 // How long a Live Feed row (and each camera's badge within it) stays visible
-// after its own last sighting. Reuses the SAME 5000ms constant already
-// established for SingleCameraStation's flash entries below — one definition
-// of "how long a recognition stays on screen" for this whole file.
+// after its own last sighting.
 const LIVE_FEED_MS = FLASH_MS;
 
 // A stable, shared no-op — used only for the impossible case of a card
@@ -1700,6 +1709,8 @@ function CameraDetailModal({
 // ===========================================================================
 // SINGLE-CAMERA STATION (central inference — phone/iPad, unchanged) —
 // The label of the previous box that overlaps this one most.
+const shownStay = (v: Stay) => v.label !== "Unknown" || v.last - v.first >= UNKNOWN_AFTER_MS;
+
 function sameFace(faces: { bbox: number[]; label: string }[] | undefined, [x1, y1, x2, y2]: number[]): string | undefined {
   let best = 0.2;
   let label: string | undefined;
@@ -1728,7 +1739,7 @@ function SingleCameraStation({
   const [recording, setRecording] = useState(false);
   const [recordError, setRecordError] = useState("");
   const [cctvStatus, setCctvStatus] = useState<"idle" | "publishing" | "error">("idle");
-  const [flash, setFlash] = useState<FlashEntry[]>([]);
+  const [stays, setStays] = useState<Stay[]>([]);
   // Every face of the last scan, drawn over the picture.
   const [seen, setSeen] = useState<{ w: number; h: number; faces: { bbox: number[]; label: string; known: boolean }[] } | null>(null);
   const [facesLastSeen, setFacesLastSeen] = useState(0);
@@ -1739,8 +1750,6 @@ function SingleCameraStation({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingIdRef = useRef<string | null>(null);
-  const flashSeq = useRef(0);
-  const flashTimersRef = useRef<Map<string, FlashTimer>>(new Map());
   const heartbeatTimerRef = useRef<number | null>(null);
   const signalWsRef = useRef<WebSocket | null>(null);
   const viewerPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -1792,12 +1801,7 @@ function SingleCameraStation({
     activeRef.current = false;
     setCameraState("off");
     if (heartbeatTimerRef.current) window.clearInterval(heartbeatTimerRef.current);
-    for (const t of flashTimersRef.current.values()) {
-      window.clearTimeout(t.expireId);
-      window.clearTimeout(t.removeId);
-    }
-    flashTimersRef.current.clear();
-    setFlash([]);
+    setStays((prev) => prev.map((v) => ({ ...v, left: true })));
     stopCctvPublish();
     setSeen(null);
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
@@ -1867,57 +1871,20 @@ function SingleCameraStation({
           })),
         }));
       }
-      if (!save) return;
-      const people: PersonResult[] = (data.results ?? [])
-        .filter((r: { status: string }) => r.status === "matched")
-        .map((r: { person_id: string; participant_id: string; name?: string; first_name?: string; checkin_status: string }) => ({
-          person_id: r.person_id, participant_id: r.participant_id,
-          name: r.name || r.first_name || "", checkin: r.checkin_status === "already_checked_in" ? "already" : "new",
-        }));
-      if (people.length) announce(people);
+      if (!save || !activeRef.current) return;
+      setStays((prev) =>
+        trackStays(
+          prev,
+          (data.results ?? []).map((r: { status: string; name?: string; codename?: string | null }) => ({
+            label: (r.status === "matched" ? r.name : r.codename) || "Unknown",
+            known: r.status === "matched",
+          })),
+          Date.now(),
+        ),
+      );
     } catch {
       setCentralOnline(false);
     }
-  }
-
-  function announce(people: PersonResult[]) {
-    const timers = flashTimersRef.current;
-    for (const p of people) {
-      const existing = timers.get(p.person_id);
-      if (existing) {
-        window.clearTimeout(existing.expireId);
-        window.clearTimeout(existing.removeId);
-        const { expireId, removeId } = scheduleExpiry(p.person_id, existing.key);
-        timers.set(p.person_id, { key: existing.key, expireId, removeId });
-        setFlash((prev) => prev.map((f) => (f.person_id === p.person_id ? { ...p, key: f.key, leaving: false } : f)));
-        continue;
-      }
-      if (timers.size >= FLASH_MAX) {
-        const oldestId = timers.keys().next().value;
-        if (oldestId !== undefined) {
-          const oldest = timers.get(oldestId)!;
-          window.clearTimeout(oldest.expireId);
-          window.clearTimeout(oldest.removeId);
-          timers.delete(oldestId);
-          setFlash((prev) => prev.filter((f) => f.person_id !== oldestId));
-        }
-      }
-      const key = ++flashSeq.current;
-      const { expireId, removeId } = scheduleExpiry(p.person_id, key);
-      timers.set(p.person_id, { key, expireId, removeId });
-      setFlash((prev) => [...prev, { ...p, key, leaving: false }]);
-    }
-  }
-  function scheduleExpiry(personId: string, key: number) {
-    const expireId = window.setTimeout(
-      () => setFlash((prev) => prev.map((f) => (f.key === key ? { ...f, leaving: true } : f))),
-      FLASH_MS,
-    );
-    const removeId = window.setTimeout(() => {
-      flashTimersRef.current.delete(personId);
-      setFlash((prev) => prev.filter((f) => f.key !== key));
-    }, FLASH_MS + FLASH_FADE_MS);
-    return { expireId, removeId };
   }
 
   function startRecording() {
@@ -2113,21 +2080,23 @@ function SingleCameraStation({
         <div className="flex flex-col gap-3">
           <Card>
             <div className="text-xs font-semibold text-gray-500 uppercase mb-2">Recent Detections</div>
-            {flash.length === 0 && <div className="text-sm text-gray-400">Nobody recognised yet.</div>}
-            <div className="flex flex-col gap-2">
-              {flash.map((p) => (
-                <div
-                  key={p.key}
+            {!stays.some(shownStay) && <div className="text-sm text-gray-400">Nobody seen yet.</div>}
+            <ul className="flex flex-col gap-2 max-h-96 overflow-y-auto">
+              {stays.filter(shownStay).map((v) => (
+                <li
+                  key={v.key}
                   className={
-                    "px-3 py-2 rounded-xl text-sm font-semibold transition-all duration-300 " +
-                    (p.leaving ? "opacity-0 translate-x-2 " : "opacity-100 ") +
-                    (p.checkin === "new" ? "bg-green-100 text-green-800" : "bg-blue-100 text-blue-800")
+                    "px-3 py-2 rounded-xl text-sm " +
+                    (v.known ? "bg-green-100 text-green-800" : v.label === "Unknown" ? "bg-yellow-100 text-yellow-800" : "bg-blue-100 text-blue-800")
                   }
                 >
-                  {p.name}
-                </div>
+                  <div className="font-semibold break-words">{v.label}</div>
+                  <div className="text-xs">
+                    In {new Date(v.first).toLocaleTimeString()} · {v.left ? `Out ${new Date(v.last).toLocaleTimeString()}` : "Here now"}
+                  </div>
+                </li>
               ))}
-            </div>
+            </ul>
           </Card>
           {recordError && <Card className="border-red-200 bg-red-50 text-sm text-red-700">{recordError}</Card>}
         </div>
