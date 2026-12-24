@@ -37,6 +37,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `update_routes.py` - Application update endpoints. Admin-only, using the same auth dependency  [InstallBody]
 - `uploads.py` - (no header line - add one)
 - `visitors.py` - Codenamed visitors: list by zone, history, link and unlink, rewards, settings.
+- `zones.py` - Set up what each CCTV camera is for, and read who passed where.
 
 ## backend/app/auth/
 
@@ -152,6 +153,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `video_render_tracking.py` - Face tracks for the tagged-video render: which detection in this frame is  [Track]
 - `video_scheduler.py` - Persistent, bounded video-source scheduler. No Event/Drive destination writes.  [WorkerSettings]
 - `visitor_service.py` - Codenames for every face the live cameras see: a few best pictures each,
+- `zone_service.py` - What each CCTV camera is for: its place in the event, who passed it, and
 
 ## backend/
 
@@ -240,6 +242,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_visitors.py` - Codename tracking: visits, learning, linking, consent, rewards, deletion.  [VisitorTest]
 - `test_workflow_v2_lifecycle.py` - Phase M2 — local_status/drive_status lifecycle and delete_at timing for  [LifecycleTestCase, LocalStatusTransitionTests, DeleteAtSetOnceTests]
 - `test_workflow_version_flag.py` - Phase B — workflow_version is decided ONCE, at batch creation, from the  [WorkflowVersionFlagTests]
+- `test_zones.py` - Camera setup: the zone log, one pass per arrival, links, and deletion.  [ZoneTest]
 - `video_scheduler_fixture.py` - Keep video regressions isolated: real scheduler, synthetic matcher/devices.
 
 ## backend/tools/
@@ -269,6 +272,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 - `BoxEditor.tsx` - (no header line - add one)
 - `CallAsEditor.tsx` - (no header line - add one)
+- `CameraSetup.tsx` - (no header line - add one)
 - `DriveDestinationPanel.tsx` - (no header line - add one)
 - `DriveVideoBatchPanel.tsx` - (no header line - add one)
 - `ExportSelectionPanel.tsx` - (no header line - add one)

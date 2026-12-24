@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from urllib.error import HTTPError
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlmodel import Session
@@ -9,7 +10,7 @@ from sqlmodel import Session
 from app.auth.deps import get_current_user, require_admin
 from app.database.db import get_session
 from app.models.models import User
-from app.services import zone_service
+from app.services import hub_devices, zone_service
 
 router = APIRouter(prefix="/api/zones", tags=["zones"])
 
@@ -34,6 +35,12 @@ def delete_camera(camera: str, session: Session = Depends(get_session), user: Us
     return {"removed": camera}
 
 
+@router.get("/found")
+def read_found(user: User = Depends(require_admin)):
+    """Open apps and connected boards, to pick instead of typing an address."""
+    return hub_devices.found()
+
+
 @router.post("/test-link")
 def test_link(link: dict = Body(...), user: User = Depends(require_admin)):
     """Send one message marked as a test, so the other side can ignore it."""
@@ -43,6 +50,8 @@ def test_link(link: dict = Body(...), user: User = Depends(require_admin)):
         raise HTTPException(400, str(exc)) from exc
     try:
         status = zone_service.send(url, {"event": "test", "at": datetime.now().isoformat()})
+    except HTTPError as exc:
+        return {"ok": False, "detail": f"it is there, but it does not take this message ({exc.code})"}
     except Exception as exc:  # noqa: BLE001 - say why to the person setting it up
         return {"ok": False, "detail": str(exc)[:200]}
     return {"ok": True, "detail": f"answered {status}"}
