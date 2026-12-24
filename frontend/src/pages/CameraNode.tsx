@@ -1724,9 +1724,9 @@ function overlap([x1, y1, x2, y2]: number[], [a1, b1, a2, b2]: number[]): number
   return inter / ((x2 - x1) * (y2 - y1) + (a2 - a1) * (b2 - b1) - inter);
 }
 
-// The boxes of the last scans joined with this one, so that nothing blinks.
 const shownStay = (v: Stay) => v.label !== "Unknown" || v.last - v.first >= UNKNOWN_AFTER_MS;
 
+// The boxes of the last scans joined with this one, so that nothing blinks.
 function holdBoxes(before: Box[], found: ScanFace[], now: number): Box[] {
   const free = [...before];
   const after = found.map((f) => {
