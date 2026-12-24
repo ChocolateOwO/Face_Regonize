@@ -37,6 +37,12 @@ class FaceDeviceTest(unittest.TestCase):
             face_device.select("auto")
         self.assertEqual(self.sessions(), ("start-det", "start-rec"))
 
+    def test_a_combo_puts_each_model_on_its_own_chip(self):
+        with patch.object(face_device, "available", lambda: ["cuda_npu"]), \
+             patch.object(face_device, "_build", lambda chip, kind, model: f"{chip}-{kind}"):
+            face_device.select("cuda_npu")
+        self.assertEqual(self.sessions(), ("cuda-det", "npu-recognition"))
+
     def test_a_chip_that_fails_leaves_the_running_one(self):
         def build(device, kind, model):
             if kind == "recognition":
