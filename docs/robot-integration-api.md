@@ -418,7 +418,7 @@ e.g. `2026-10-19T10:00:00.123456+07:00`. The stored values are unchanged
 - **`want=persons`** on `/api/look`: reserved, returns 422. It needs a body/person
   detector, which the installed face model pack does not include, and an agreed
   response shape.
-- **Check-in from `/api/look`**: not available. `/api/look` never records anything; use the existing recognition routes to check someone in.
+- **Check-in from `/api/look`**: not available. `/api/look` never checks anyone in; use the existing recognition routes. (With codename tracking on, a set-up camera's frames do record visits: see VISITOR_CODENAMES.md.)
 
 ## Tagged video
 

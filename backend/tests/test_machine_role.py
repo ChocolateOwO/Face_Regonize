@@ -47,7 +47,7 @@ ALLOWLIST = {
 # scan/consent, CCTV node traffic, the file-read cookie). Every other write is
 # admin-only through get_current_user.
 STATION = {
-    ("POST", "/api/auth/file-session"), ("POST", "/api/pdpa/record"),
+    ("POST", "/api/auth/file-session"), ("POST", "/api/pdpa/record"), ("POST", "/api/pdpa/face-answer"),
     ("POST", "/api/node/register"), ("POST", "/api/node/heartbeat"), ("POST", "/api/node/event"),
     ("POST", "/api/node/recognize-central"), ("POST", "/api/node/recording/start"),
     ("POST", "/api/node/recording/stop"), ("POST", "/api/node/observation"),

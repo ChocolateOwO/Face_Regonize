@@ -37,6 +37,7 @@ def _out(session: Session, v: Visitor, present_after: datetime, near=()) -> dict
             "candidates": [{"person_id": i, "name": _full_name(session.get(Person, i)),
                             "score": round(score, 2)} for i, score in near],
             "person_id": v.person_id,
+        "no_publish": not person and v.publish == "no_publish",
             "declined": bool(person) and visitor_service.declined(session, v.person_id),
             "present": v.last_seen_at >= present_after,
             "last_seen_at": v.last_seen_at.isoformat(),
@@ -95,15 +96,7 @@ def identify(photo: UploadFile = File(..., description="JPEG, at most 2 MiB."),
         raise HTTPException(422, "source is required")
 
     def codenames(image, faces, matches, scale):
-        out = []
-        for face, match in zip(faces, matches):
-            bbox = [v / scale for v in face.bbox]
-            out.append({"codename": visitor_service.observe(
-                session, camera=camera, embedding=face.embedding, det_score=face.det_score,
-                face_px=bbox[2] - bbox[0], person_id=match[0], still=still, bbox=bbox,
-                frontal=visitor_service.is_frontal(getattr(face, "kps", None), face.bbox),
-                crop=visitor_service.crop_face(image, bbox))})
-        return out
+        return visitor_service.observe_frame(session, camera, image, faces, matches, scale, still=still)
 
     data = photo.file.read(look_service.MAX_PHOTO_BYTES + 1)
     try:

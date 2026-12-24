@@ -333,9 +333,23 @@ def _drop_empty(folder) -> None:
         pass
 
 
+def _carry_answer(session: Session, visitor: Visitor) -> None:
+    """A "no" given before registering stays theirs, unless they answered later."""
+    if not visitor.person_id or visitor.publish != "no_publish" or not visitor.publish_at:
+        return
+    later = session.exec(select(ConsentRecord.id).where(ConsentRecord.person_id == visitor.person_id,
+                                                        ConsentRecord.recorded_at >= visitor.publish_at)
+                         .limit(1)).first()
+    if not later:
+        session.add(ConsentRecord(person_id=visitor.person_id, choice="no_publish",
+                                  source="kiosk", recorded_at=visitor.publish_at))
+        session.commit()
+
+
 def file_samples(session: Session, visitor: Visitor) -> None:
     """Move this visitor's pictures to the folder its registration state says.
     A picture that cannot be moved now stays where it is and is tried again."""
+    _carry_answer(session, visitor)
     target = _folder_for(session, visitor)
     moved = False
     for sample in session.exec(select(VisitorSample)
@@ -490,6 +504,20 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
         return visitor.codename
 
 
+def observe_frame(session: Session, camera: str, image, faces, matches, scale, still: bool = False) -> list[dict]:
+    """observe() for every face a look already detected: one {"codename"} per
+    face, in the same order. Faces are never detected or embedded again."""
+    out = []
+    for face, match in zip(faces, matches):
+        bbox = [v / scale for v in face.bbox]
+        out.append({"codename": observe(
+            session, camera=camera, embedding=face.embedding, det_score=face.det_score,
+            face_px=bbox[2] - bbox[0], person_id=match[0], still=still, bbox=bbox,
+            frontal=is_frontal(getattr(face, "kps", None), face.bbox),
+            crop=crop_face(image, bbox))})
+    return out
+
+
 def _remember(zone, visitor_id, now, face_px, crop, embedding) -> None:
     for key in [k for k, f in _live.items() if (now - f[0]).total_seconds() > LIVE_KEEP_SECONDS]:
         del _live[key]
@@ -571,6 +599,10 @@ def merge(session: Session, source: Visitor, into: Visitor) -> None:
                 session.add(row)
         into.person_id = into.person_id or source.person_id
         into.staff_only = into.staff_only or source.staff_only
+        answers = [x for x in (into, source) if x.publish]
+        if answers:  # a "no" from either wins: two codenames, one face
+            kept = max(answers, key=lambda x: (x.publish == "no_publish", x.publish_at or x.created_at))
+            into.publish, into.publish_at = kept.publish, kept.publish_at
         into.created_at = min(into.created_at, source.created_at)
         into.last_seen_at = max(into.last_seen_at, source.last_seen_at)
         session.add(into)

@@ -233,10 +233,7 @@ def look(data: bytes, source: str | None = None, user_id: str | None = None, on_
 
     faces_out = _faces_out(faces, matches, _addresses([matches]), scale, w, h)
     if on_faces and faces:
-        # _faces_out sorts largest first, so look each extra up by its box
-        for extra, face in zip(on_faces(img, faces, matches, scale), faces):
-            box = _box(face.bbox, scale, w, h)
-            next(f for f in faces_out if f["box"] == box).update(extra)
+        _merge_extra(faces_out, on_faces(img, faces, matches, scale), faces, scale, w, h)
     took_ms = round((time.perf_counter() - started) * 1000, 1)
     live_scheduler.look_stats.ok(wait_ms, took_ms)
     return {"image": {"w": int(w), "h": int(h)},
@@ -244,6 +241,13 @@ def look(data: bytes, source: str | None = None, user_id: str | None = None, on_
             "kept": False,
             "threshold_used": threshold,
             "faces": faces_out}
+
+
+def _merge_extra(faces_out: list, extras: list, faces, scale, w: int, h: int) -> None:
+    """_faces_out sorts largest first, so each extra is looked up by its box."""
+    for extra, face in zip(extras, faces):
+        box = _box(face.bbox, scale, w, h)
+        next(f for f in faces_out if f["box"] == box).update(extra)
 
 
 MAX_BATCH = 8
@@ -257,14 +261,14 @@ def _item_error(index: int, source: str | None, exc: LookError) -> dict:
     return item
 
 
-def look_batch(items: list[tuple[bytes, str | None]], user_id: str | None = None) -> dict:
+def look_batch(items: list[tuple[bytes, str | None]], user_id: str | None = None, on_faces_for=None) -> dict:
     """Several JPEGs (each with its own camera label) in ONE live turn:
     every frame is detected in turn (the installed detector takes one image per
     call) and all their faces are embedded in ONE batched recognition call.
     Same per-item result shape as look(); one bad or busy item never fails the
     others. Nothing is saved. Raises LookError(429) only when NO item could be
     answered because the service is busy, and LookError(503) when the model is
-    not available."""
+    not available. on_faces_for(source) returns look()'s on_faces, or None."""
     started = time.perf_counter()
     results: list[dict | None] = [None] * len(items)
     valid = []
@@ -287,6 +291,7 @@ def look_batch(items: list[tuple[bytes, str | None]], user_id: str | None = None
     order: list[int] = []
     faces_lists: list = []
     frames: dict = {}
+    images: dict = {}
     matches_by: dict = {}
     thresholds: dict = {}
     wait_ms = 0.0
@@ -298,6 +303,8 @@ def look_batch(items: list[tuple[bytes, str | None]], user_id: str | None = None
                 continue
             working, scale = engine.resize_for_detection(img)
             frames[i] = (img.shape[1], img.shape[0], working, scale)
+            if on_faces_for:
+                images[i] = img
         order = list(frames)
         if order:
             timings: dict = {}
@@ -336,6 +343,9 @@ def look_batch(items: list[tuple[bytes, str | None]], user_id: str | None = None
         results[i] = {"index": i, "source": items[i][1], "status": 200, "image": {"w": int(w), "h": int(h)},
                       "took_ms": took_ms, "kept": False, "threshold_used": thresholds[i],
                       "faces": _faces_out(faces, matches_by[i], addresses, scale, w, h)}
+        on_faces = on_faces_for(items[i][1]) if on_faces_for and faces else None
+        if on_faces:
+            _merge_extra(results[i]["faces"], on_faces(images[i], faces, matches_by[i], scale), faces, scale, w, h)
         live_scheduler.look_stats.ok(wait_ms, took_ms)
     if results and all(r["status"] == 429 for r in results):
         first = results[0]

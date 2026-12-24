@@ -1,20 +1,26 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from sqlmodel import Session, select
 
+from app.face_recognition.engine import detect_faces, resize_for_detection
+from app.face_recognition.index import recognition_index
 from app.services import consent_apply_service
+from app.services import live_scheduler, settings_cache, storage_service, visitor_service
 from app.services import publish_privacy
 from app.auth.deps import ADMIN_ROLE, get_current_user, get_station_user
 from app.database.db import get_session
-from app.models.models import ConsentRecord, Person, User
+from app.models.models import ConsentRecord, Person, User, Visitor
 
 router = APIRouter(prefix="/api/pdpa", tags=["pdpa"])
 
 
 class RecordConsentBody(BaseModel):
-    person_ids: list[str]
+    person_ids: list[str] = []
+    codenames: list[str] = []  # visitors who are not registered
     choice: str  # "consented" | "declined"
     source: str = "kiosk"  # "kiosk" | "admin" — who made this consent decision
 
@@ -42,8 +48,18 @@ def record_consent(body: RecordConsentBody, session: Session = Depends(get_sessi
         raise HTTPException(400, "source must be 'kiosk' or 'admin'")
     if body.source == "admin" and user.role != ADMIN_ROLE:
         raise HTTPException(403, "Only an admin may record an admin consent override.")
+    person_ids, guests = list(body.person_ids), 0
+    for codename in body.codenames:
+        visitor = session.exec(select(Visitor).where(Visitor.codename == codename)).first()
+        if not visitor:
+            continue
+        if visitor.person_id:
+            person_ids.append(visitor.person_id)
+        elif body.choice != "declined":  # turning recognition off needs a registration
+            _answer(session, visitor, body.choice)
+            guests += 1
     created = []
-    for person_id in body.person_ids:
+    for person_id in dict.fromkeys(person_ids):
         if not session.get(Person, person_id):
             continue  # ignore unknown ids rather than failing the whole batch
         record = ConsentRecord(person_id=person_id, choice=body.choice, source=body.source)
@@ -54,10 +70,60 @@ def record_consent(body: RecordConsentBody, session: Session = Depends(get_sessi
     for person_id in [r.person_id for r in created]:
         done = consent_apply_service.apply(session, person_id, unmask=body.source == "admin")
         photos = {k: photos[k] + done[k] for k in photos}
-    result = {"recorded": len(created)}
+    result = {"recorded": len(created) + guests}
     if any(photos.values()):
         result["photos"] = photos
     return result
+
+
+def _answer(session: Session, visitor: Visitor, choice: str) -> None:
+    visitor.publish, visitor.publish_at = choice, datetime.now()
+    session.add(visitor)
+
+
+@router.post("/face-answer")
+def face_answer(photo: UploadFile = File(...), choice: str = Form(...),
+                session: Session = Depends(get_session), user: User = Depends(get_station_user)):
+    """The kiosk keeps the answer of somebody who is not registered, under the
+    codename of the biggest face in the picture. codename is null when nothing
+    could be kept (codenames off, or no clear unregistered face). `registered`
+    is true when the codename already belongs to a registration."""
+    if choice not in ("consented", "no_publish"):
+        raise HTTPException(400, "choice must be consented or no_publish")
+    nothing = {"codename": None}
+    if not visitor_service.get_settings(session)["enabled"]:
+        return nothing
+    image = storage_service.decode_image(photo.file.read(8 * 1024 * 1024))
+    if image is None:
+        raise HTTPException(400, "Could not decode the uploaded image.")
+    working, scale = resize_for_detection(image)
+    try:
+        with live_scheduler.live_turn(source=f"kiosk:{user.id}", workload="kiosk", timeout=10, drop=False):
+            faces = detect_faces(working)
+    except live_scheduler.LiveBusy as exc:
+        raise HTTPException(503, f"Recognition is busy: {exc}") from exc
+    if not faces:
+        return nothing
+    face = max(faces, key=lambda f: f.bbox[2] - f.bbox[0])
+    if recognition_index.match_batch(face.embedding[None, :], settings_cache.get_threshold_for("kiosk"))[0][0]:
+        return nothing  # registered: the kiosk records that answer by person
+    bbox = [float(v) / scale for v in face.bbox]
+    codename = visitor_service.observe(
+        session, camera="kiosk", embedding=face.embedding, det_score=face.det_score,
+        face_px=bbox[2] - bbox[0], person_id=None, still=True,
+        frontal=visitor_service.is_frontal(getattr(face, "kps", None), face.bbox),
+        crop=visitor_service.crop_face(image, bbox))
+    visitor = codename and session.exec(select(Visitor).where(Visitor.codename == codename)).first()
+    if not visitor:
+        return nothing
+    if not visitor.person_id:
+        _answer(session, visitor, choice)
+    elif choice == "no_publish":
+        session.add(ConsentRecord(person_id=visitor.person_id, choice=choice, source="kiosk"))
+    # A "yes" is never written to a registration from here: the kiosk itself did
+    # not recognize this face, and a lookalike must not lift somebody's "no".
+    session.commit()
+    return {"codename": visitor.codename, "registered": bool(visitor.person_id)}
 
 
 @router.get("/status")

@@ -85,6 +85,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `016_import_tags.py` - Tags column in Sheet/Excel imports (robot hub F2).
 - `017_visit_face_size.py` - Biggest face seen during a visit.
 - `018_old_no_means_no_publish.py` - An earlier plain "no" counts as "do not publish".
+- `019_visitor_publish_answer.py` - The publish answer of a visitor who is not registered.
 - `__init__.py` - Versioned schema migrations.
 - `runner.py` - Applies pending migration scripts, exactly once each.
 
@@ -194,6 +195,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_face_device.py` - (no header line - add one)  [FaceDeviceTest]
 - `test_face_geometry.py` - Phase D1 — face bounding-box geometry editor.  [GeometryTestCase, ValidationTests, FailClosedContainmentTests, GateAndLockTests, TransactionTests, RenderTests]
 - `test_face_identity_panel.py` - Follow-up Task 3 — who a bounding box belongs to (information display only).  [PanelCase, IdentityTests, SafetyTests]
+- `test_guest_answer.py` - The publish answer of somebody who is not registered: saved by codename, blurred, carried on registration.  [GuestAnswerTests]
 - `test_hardware_info.py` - Phase G1 — Hardware discovery module + Setting-backed device config.  [HardwareInfoTests, ProviderSelectionTests, EngineProviderTests, EventProcessingDeviceSettingTests, HardwareInfoRouteOrderingTests]
 - `test_hub_camera.py` - Hub camera relay (services/hub_camera.py, api/hub_cameras.py) against a  [FakeHub, HubLinkTests, ParserTests, StreamTests, RouteTests]
 - `test_hub_camera_list.py` - Hub camera list deadline (services/hub_camera.camera_list and GET  [SlowHub, Base, ListDeadlineTests, RouteDeadlineTests]
@@ -211,6 +213,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_local_upload_source.py` - Phase A2 — Local-upload PhotoSource.  [SanitizeBasenameTests, DedupeBasenameTests, LocalUploadPhotoSourceTests, LocalBatchLifecycleTestCase, LocalBatchCompletenessTests, CreateLocalBatchTests]
 - `test_local_video_experiment.py` - Synthetic sequential videos + fake detector/identities. No Drive/real data.  [VideoCase]
 - `test_look_api.py` - Workstream 2 — POST /api/look: stateless recognition for robot-hub frames.  [LookCase, ResponseTests, ErrorTests, OpenApiTests, EngineLockTimeoutTests, BodyLimitMiddlewareTests]
+- `test_look_codenames.py` - A camera that posts to /api/look feeds codenames, the point's counts and the who-is-playing list.  [LookCodenameTests]
 - `test_machine_role.py` - Phase 3 — machine account (robot): deny by default, explicit allowlist.  [RouteTableTests, MachineCase, DependencyTests, AllowlistBehaviourTests, WebSocketAuthTests, ScriptTests]
 - `test_mask_style_options.py` - Phase D2 — privacy mask styles: built-in emoji, validated custom PNG, and  [BuiltinEmojiTests, UploadValidationTests, CompositingTests, RenderTests, CreateBatchTests, ApiWiringTests]
 - `test_migration_004.py` - Phase 0 — migration 004 (workflow-axis columns), restored verbatim from  [Migration004ColumnsAndBackfillTests, Migration004RunnerIntegrationTests]

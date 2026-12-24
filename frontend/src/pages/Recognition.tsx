@@ -106,7 +106,8 @@ type ConsentChoice = "consented" | "no_publish" | "declined";
 interface PersonResult {
   person_id: string;
   name: string;
-  checkin: "new" | "already";
+  checkin: "new" | "already" | "guest"; // guest: not recognized here, shown by codename
+  registered?: boolean; // guest only: the codename already belongs to a registration
 }
 
 // Self-paced scan loop instead of a fixed setInterval: each scan is awaited
@@ -114,6 +115,9 @@ interface PersonResult {
 const SCAN_DELAY_MS = 200;
 // How long the result screen stays up before auto-returning to IDLE.
 const RESULT_SCREEN_MS = 1800;
+// Tap mode: this many scans with a face that matches nobody before the answer
+// to the consent question is kept under that face's codename.
+const GUEST_AFTER_SCANS = 5;
 
 export default function Recognition() {
   const [scanAccess, setScanAccess] = useState<{ can_configure: boolean } | null>(null);
@@ -168,6 +172,7 @@ export default function Recognition() {
   const activeRef = useRef(false); // true while the scan loop should keep running
   const consentRef = useRef<ConsentChoice | null>(null); // this session's answer, recorded once the person is known
   const resultTimeoutRef = useRef<number | null>(null);
+  const guestScansRef = useRef(0); // scans in a row with a face but no registered person
 
   const [kioskState, setKioskState] = useState<KioskState>("idle");
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -319,6 +324,7 @@ export default function Recognition() {
       setRunSettings(settings);
       setScanStats({ completed: 0, firstStart: 0, lastStart: 0 });
       activeRef.current = true;
+      guestScansRef.current = 0;
       setKioskState("scanning");
       setScanLoopBusy(true);
       const loop = runScanLoop(mode, settings, generation);
@@ -361,7 +367,8 @@ export default function Recognition() {
         if (mode === "always") announce(people);
         else {
           stopCamera();
-          recordConsent(people.map(person => person.person_id));
+          // A guest's answer was already saved by the call that named them.
+          recordConsent(people.filter(person => person.checkin !== "guest").map(person => person.person_id));
           showResult(people);
         }
       },
@@ -474,17 +481,38 @@ export default function Recognition() {
         });
       }
 
-      return data.results
+      const matched: PersonResult[] = data.results
         .filter((r): r is RecognitionResult & { person_id: string } => r.status === "matched" && !!r.person_id)
         .map((r) => ({
           person_id: r.person_id,
           name: (r.first_name || r.name || "").toUpperCase(),
           checkin: (r.checkin_status === "already_checked_in" ? "already" : "new") as "new" | "already",
         }));
+      if (matched.length || !data.results.length) {
+        guestScansRef.current = 0;
+        return matched;
+      }
+      return await answerAsGuest(blob);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Recognition request failed.");
       return [];
     }
+  }
+
+  // Somebody who is not registered must be able to answer too, or "no" is lost
+  // and the screen scans them forever. Empty when nothing could be kept
+  // (codename tracking off, or no clear face): scanning simply goes on.
+  async function answerAsGuest(blob: Blob): Promise<PersonResult[]> {
+    const choice = consentRef.current;
+    if (kioskMode !== "tap" || (choice !== "consented" && choice !== "no_publish")) return [];
+    if (++guestScansRef.current < GUEST_AFTER_SCANS) return [];
+    guestScansRef.current = 0;
+    const form = new FormData();
+    form.append("photo", blob, "scan.jpg");
+    form.append("choice", choice);
+    const data: { codename: string | null; registered?: boolean } = await apiPostForm("/api/pdpa/face-answer", form);
+    if (!activeRef.current || !data.codename) return [];
+    return [{ person_id: "", name: data.codename, checkin: "guest", registered: data.registered }];
   }
 
   return (
@@ -689,6 +717,20 @@ export default function Recognition() {
         (() => {
           const allNew = resultPeople.every((p) => p.checkin === "new");
           const allAlready = resultPeople.every((p) => p.checkin === "already");
+
+          if (resultPeople.every((p) => p.checkin === "guest")) {
+            return (
+              <div className="absolute inset-0 bg-blue-600 flex flex-col items-center justify-center gap-6 complete-backdrop px-8 text-center">
+                <div className="text-white text-8xl sm:text-9xl leading-none">✓</div>
+                <div className="text-white text-4xl sm:text-5xl font-extrabold tracking-wide">ANSWER SAVED</div>
+                <div className="text-white/90 text-xl sm:text-2xl">บันทึกคำตอบแล้ว</div>
+                <div className="text-white text-3xl sm:text-4xl font-semibold break-words max-w-full">{resultPeople[0].name}</div>
+                {!resultPeople[0].registered && (
+                  <div className="text-white/80 text-base sm:text-lg">Not registered · ยังไม่ได้ลงทะเบียน</div>
+                )}
+              </div>
+            );
+          }
 
           if (allNew) {
             return (

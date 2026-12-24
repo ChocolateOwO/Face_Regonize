@@ -15,6 +15,7 @@ interface Visitor {
   name: string | null;
   person_id: string | null;
   declined: boolean;
+  no_publish?: boolean; // unregistered, asked for their picture not to be published
   candidates: { person_id: string; name: string; score: number }[];
   present: boolean;
   last_seen_at: string;
@@ -216,6 +217,16 @@ export default function Visitors() {
     }
   }
 
+  async function allowPublish(codename: string) {
+    if (!confirm(`Did ${codename} agree to be published? Their face will no longer be blurred.`)) return;
+    try {
+      await apiPostJson("/api/pdpa/record", { codenames: [codename], choice: "consented", source: "admin" });
+      load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not save the answer");
+    }
+  }
+
   async function merge(codename: string, into: string) {
     if (!confirm(`Are ${codename} and ${into} the same person? ${codename} will be folded into ${into}. This cannot be undone.`)) return;
     try {
@@ -255,7 +266,7 @@ export default function Visitors() {
       ) : (
         <div className="grid gap-3 mt-4 lg:grid-cols-2">
           {shown.map((v) => (
-            <Card key={v.codename}>
+            <Card key={v.codename} className="min-w-0 [overflow-wrap:anywhere]">
               <div className="flex gap-3">
                 <Face codename={v.codename} />
                 <div className="min-w-0 flex-1">
@@ -264,6 +275,7 @@ export default function Visitors() {
                     {v.present && <Badge tone="good">Here now</Badge>}
                     {!v.person_id && <Badge>Not registered</Badge>}
                     {v.declined && <Badge>No consent</Badge>}
+                    {v.no_publish && <Badge>No publish · blurred</Badge>}
                   </div>
                   {showNames && v.name && <div className="text-xs text-gray-500">{v.codename}</div>}
                   <div className="text-xs text-gray-500">Last seen {time(v.last_seen_at)}</div>
@@ -284,7 +296,7 @@ export default function Visitors() {
                         <button
                           key={c.person_id}
                           onClick={() => link(v.codename, c.person_id, c.name)}
-                          className="min-h-8 rounded-lg border border-gray-300 px-2 hover:bg-gray-50 break-words"
+                          className="min-h-8 max-w-full rounded-lg border border-gray-300 px-2 hover:bg-gray-50"
                         >
                           {c.name} ({c.score.toFixed(2)})
                         </button>
@@ -307,6 +319,11 @@ export default function Visitors() {
                           </option>
                         ))}
                     </select>
+                  )}
+                  {isAdmin && v.no_publish && (
+                    <button onClick={() => allowPublish(v.codename)} className="block min-h-8 text-xs text-indigo-600 hover:underline">
+                      Stop blurring (they agreed)
+                    </button>
                   )}
                   {isAdmin && v.person_id && (
                     <button onClick={() => unlink(v.codename)} className="text-xs text-gray-500 hover:underline mt-1">

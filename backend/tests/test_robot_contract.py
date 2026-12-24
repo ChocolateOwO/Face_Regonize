@@ -117,6 +117,7 @@ class ContractCase(unittest.TestCase):
             (recognition, "recognition_index", index), (look_service, "recognition_index", index),
             (recognition, "engine", self.engine), (nodes, "db_engine", self.engine), (look_service, "db_engine", self.engine),
             (recognition, "detect_faces", detect), (look_service.engine, "detect_faces", detect),
+            (look_api, "engine", self.engine),
             (look_service.engine, "is_ready", lambda: True),
             (storage_service, "STORAGE_PATH", storage), (storage_service, "EVENTS_DIR", storage / "events"),
             (storage_service, "THUMBNAILS_DIR", storage / "thumbnails"),

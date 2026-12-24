@@ -104,13 +104,33 @@ That the event uses face recognition is a notice, not a question.
 | no | `no_publish` | yes | blurred |
 | staff turns recognition off | `declined` | no new visits or pictures | blurred |
 
-A face that may belong to a blurred person is blurred too. A face that matches nobody is shown.
+A face that may belong to a blurred person is blurred too. A face that matches nobody who said
+no is shown.
 An earlier plain "no" (kiosk or import) counts as `no_publish`; migration 018 adds that record and
 keeps the old one. In imports only words such as "do not recognize" / "ไม่ให้จำหน้า" give `declined`.
 
 Pictures of a `declined` person are only kept: they are not used to recognise or learn anyone.
 "Delete face pictures of people who said no after" (Visitors page) applies to them, in days from
 the first "no"; 0, the default, never deletes. It removes the pictures only, not the visits.
+
+## Somebody who is not registered
+
+Tap kiosk: after 5 scans with a face but no registered person, the answer is saved under the
+codename of the biggest face (`POST /api/pdpa/face-answer`, form fields `photo` and `choice`)
+and the screen shows that codename. On "no" their face is blurred in photos and videos
+processed from then on. When the codename is linked to a registration, the answer moves to
+that person ("no" wins). Staff can lift it on the Visitors page.
+
+The codename can already belong to a registration: codename tracking matches a little more
+loosely than the kiosk does. Then only a "no" is written to that person. A "yes" is not,
+so a lookalike cannot lift somebody's "no".
+
+Limits:
+
+- It needs codename tracking on. With tracking off the answer cannot be saved and the kiosk
+  keeps scanning.
+- The blur is found by the face pictures kept for that codename. If the retention purge deletes
+  the visitor, their "no" is deleted with them.
 
 ## Changing the answer
 
@@ -150,6 +170,12 @@ The Visitors page shows today's total. `GET /api/visitors/counts?since=2026-12-2
 from check-ins and earlier visits, is not part of `total`, and is 0 when a zone is given
 unless they were seen there before saying no. Someone who was given two codenames counts
 twice until an admin merges them.
+
+## Cameras that post to `/api/look`
+
+A camera that is set up in a zone is treated the same: `/api/look` and `/api/look/batch` add a
+`codename` to every face, record the visit, keep face pictures and feed the point's counts and
+who-is-playing list; `kept` is true. Other sources, and tracking off, record nothing.
 
 ## For games and photobooths
 
