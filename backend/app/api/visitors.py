@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from sqlmodel import Session, select
 
 from app.auth.deps import get_api_client, get_current_user, require_admin
+from app.api.look import log_zone
 from app.config import STORAGE_PATH
 from app.database.db import get_session
 from app.models.models import Person, User, Visitor, VisitorSample, VisitorVisit
@@ -98,6 +99,7 @@ def identify(photo: UploadFile = File(..., description="JPEG, at most 2 MiB."),
     except look_service.LookError as exc:
         raise HTTPException(exc.status, exc.detail, headers=exc.headers) from exc
     result["kept"] = any(f.get("codename") for f in result["faces"])
+    log_zone(source, result["faces"])
     return result
 
 

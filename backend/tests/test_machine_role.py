@@ -37,6 +37,8 @@ ALLOWLIST = {
     ("GET", "/api/reports/dashboard"),
     ("GET", "/api/node/status"),
     ("GET", "/api/node/{node_id}/present"),
+    ("GET", "/api/zones/names"),
+    ("GET", "/api/zones/present"),
     ("GET", "/api/settings"),
 }
 # Operational writes a non-admin STATION account must still perform (kiosk

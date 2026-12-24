@@ -14,7 +14,7 @@ from app.face_recognition.engine import bbox_to_str, detect_faces, get_active_pr
 from app.face_recognition.index import recognition_index
 from app.api.activities import get_current_activity_id
 from app.models.models import Activity, Attendance, FaceDetection, Upload, User
-from app.services import visitor_service
+from app.services import visitor_service, zone_service
 from app.services import events_feed, live_scheduler, look_service, person_tags, settings_cache, storage_service
 from app.services.person_address import call_as_for
 
@@ -187,6 +187,15 @@ def _record_visitors(file_bytes, camera, faces, matches, bboxes) -> list:
         return []
 
 
+def _record_arrivals(camera: str, seen: list) -> None:
+    """Zone log and linked apps/hardware for a set-up camera. Never breaks a check-in."""
+    try:
+        with Session(engine) as session:
+            zone_service.arrived(session, camera, seen)
+    except Exception:  # noqa: BLE001
+        logger.exception("zone log failed")
+
+
 def run_recognition(
     file_bytes: bytes,
     filename: str,
@@ -352,6 +361,8 @@ def run_recognition(
             entry["codename"] = code
             if code in linked:
                 entry["linked_name"] = linked[code]  # shown instead of the codename
+        _record_arrivals(feed_node_id, [(codes[i] if i < len(codes) else None, m[0])
+                                        for i, m in enumerate(matches)])
 
     if persist:
         background_tasks.add_task(_persist_recognition, file_bytes, filename, user_id, threshold, faces, matches, scaled_bboxes, new_person_ids, activity_id, feed_node_id, source_kind)

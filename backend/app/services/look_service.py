@@ -7,7 +7,8 @@ camera with one request in flight. Central only evaluates the frame:
     decode -> the SAME detector/session/lock and recognition index/threshold
     the kiosk uses -> answer
 
-and keeps nothing. No image or thumbnail, no Upload/FaceDetection/Attendance
+and keeps nothing (api/look.py adds a zone log for cameras an admin set up;
+this module still writes nothing). No image or thumbnail, no Upload/FaceDetection/Attendance
 row, no live-feed event, no node presence, no per-source history. That is the
 whole contract, so the module imports no database or storage writer; its
 only database access is reading Person.call_as/title/language for the

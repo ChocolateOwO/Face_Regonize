@@ -22,7 +22,7 @@ from sqlmodel import Session, func, select
 
 from app.config import STORAGE_PATH
 from app.models.models import (ConsentRecord, Person, RewardClaim, Setting,
-                               Visitor, VisitorSample, VisitorVisit)
+                               Visitor, VisitorSample, VisitorVisit, ZonePass)
 
 logger = logging.getLogger(__name__)
 
@@ -480,7 +480,7 @@ def merge(session: Session, source: Visitor, into: Visitor) -> None:
             sample.visitor_id = into.id
             sample.created_at = datetime.now()  # so the copy in memory is read again
             session.add(sample)
-        for model in (VisitorVisit, RewardClaim):
+        for model in (VisitorVisit, RewardClaim, ZonePass):
             for row in session.exec(select(model).where(model.visitor_id == source.id)).all():
                 row.visitor_id = into.id
                 session.add(row)
@@ -544,7 +544,7 @@ def claim_reward(session: Session, visitor: Visitor, reward: str) -> dict:
 
 def _delete_visitor(session: Session, visitor: Visitor) -> None:
     _votes.pop(visitor.id, None)
-    for model in (VisitorSample, VisitorVisit, RewardClaim):
+    for model in (VisitorSample, VisitorVisit, RewardClaim, ZonePass):
         for row in session.exec(select(model).where(model.visitor_id == visitor.id)).all():
             session.delete(row)
     session.delete(visitor)
@@ -555,6 +555,8 @@ def forget_person(session: Session, person_id: str) -> None:
     """Deleting a participant deletes what the cameras learned about them."""
     for visitor in session.exec(select(Visitor).where(Visitor.person_id == person_id)).all():
         _delete_visitor(session, visitor)
+    for row in session.exec(select(ZonePass).where(ZonePass.person_id == person_id)).all():
+        session.delete(row)  # passes seen while codenames were off
 
 
 def purge(session: Session, now: datetime | None = None) -> int:
