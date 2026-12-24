@@ -54,6 +54,7 @@ const FLASH_MS = 5000;
 const FLASH_FADE_MS = 400;
 const FLASH_MAX = 7;
 const SCAN_DELAY_MS = 400; // a station is unattended and long-running — gentler than the kiosk's 200ms
+const BOX_DELAY_MS = 30; // central station: pause between the box-only scans
 const HEARTBEAT_MS = 3000;
 const AGENT_HEALTH_MS = 4000;
 
@@ -1698,6 +1699,18 @@ function CameraDetailModal({
 
 // ===========================================================================
 // SINGLE-CAMERA STATION (central inference — phone/iPad, unchanged) —
+// The label of the previous box that overlaps this one most.
+function sameFace(faces: { bbox: number[]; label: string }[] | undefined, [x1, y1, x2, y2]: number[]): string | undefined {
+  let best = 0.2;
+  let label: string | undefined;
+  for (const { bbox: [a1, b1, a2, b2], label: l } of faces ?? []) {
+    const inter = Math.max(0, Math.min(x2, a2) - Math.max(x1, a1)) * Math.max(0, Math.min(y2, b2) - Math.max(y1, b1));
+    const iou = inter / ((x2 - x1) * (y2 - y1) + (a2 - a1) * (b2 - b1) - inter);
+    if (iou > best) { best = iou; label = l; }
+  }
+  return label;
+}
+
 // exactly the original design: one getUserMedia call feeds preview,
 // recording, the scan loop and CCTV publish. Out of scope for this task;
 // kept verbatim so the mobile deep link (?inference=central) keeps working.
@@ -1819,15 +1832,20 @@ function SingleCameraStation({
     return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
   }
 
+  // The boxes follow the faces with many quick scans that save nothing
+  // (persist=false). Saving, check-in and codenames keep the old pace.
   async function startScanLoop() {
+    let lastSaved = 0;
     while (activeRef.current) {
-      await scanOnce();
+      const save = Date.now() - lastSaved >= SCAN_DELAY_MS;
+      await scanOnce(save);
+      if (save) lastSaved = Date.now();
       if (!activeRef.current) return;
-      await new Promise((r) => setTimeout(r, SCAN_DELAY_MS));
+      await new Promise((r) => setTimeout(r, BOX_DELAY_MS));
     }
   }
 
-  async function scanOnce() {
+  async function scanOnce(save: boolean) {
     const blob = await captureBlob();
     if (!blob) return;
     try {
@@ -1835,19 +1853,21 @@ function SingleCameraStation({
       form.append("photo", blob, "scan.jpg");
       form.append("node_id", config.node_id);
       if (config.activity_id) form.append("activity_id", config.activity_id);
-      const data = await apiPostForm("/api/node/recognize-central", form);
+      const data = await apiPostForm(`/api/node/recognize-central${save ? "" : "?persist=false"}`, form);
       setCentralOnline(true);
       setFacesLastSeen(data.faces_total);
       const video = videoRef.current;
       if (video && activeRef.current) {
-        setSeen({
+        setSeen((last) => ({
           w: video.videoWidth, h: video.videoHeight,
           faces: (data.results ?? []).map((r: { bbox: number[]; status: string; name?: string; codename?: string | null }) => ({
             bbox: r.bbox, known: r.status === "matched",
-            label: (r.status === "matched" ? r.name : r.codename) || "Unknown",
+            // A box-only scan has no codename: keep the one of the same face.
+            label: (r.status === "matched" ? r.name : r.codename) || (!save && sameFace(last?.faces, r.bbox)) || "Unknown",
           })),
-        });
+        }));
       }
+      if (!save) return;
       const people: PersonResult[] = (data.results ?? [])
         .filter((r: { status: string }) => r.status === "matched")
         .map((r: { person_id: string; participant_id: string; name?: string; first_name?: string; checkin_status: string }) => ({
