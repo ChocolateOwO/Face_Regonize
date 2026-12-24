@@ -205,10 +205,11 @@ def start_backend() -> None:
     repo = Path(CONFIG["repo_root"])
     python = CONFIG["python"]
     creationflags = 0
+    # CREATE_NO_WINDOW without DETACHED_PROCESS: with DETACHED_PROCESS Windows
+    # ignores CREATE_NO_WINDOW and every console child opens a visible window.
     if os.name == "nt":
         creationflags = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         )
     # Overridable so the updater can be exercised end-to-end against a

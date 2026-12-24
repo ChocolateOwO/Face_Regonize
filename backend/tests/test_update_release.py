@@ -26,6 +26,19 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+# On Windows every child of a test that runs without a console (a tool, a
+# scheduler) would open its own visible console window. These tests start a fake
+# backend, the updater and git, so give all of them CREATE_NO_WINDOW.
+if os.name == "nt":
+    _popen_init = subprocess.Popen.__init__
+
+    def _popen_no_window(self, *args, **kwargs):
+        kwargs["creationflags"] = (kwargs.get("creationflags") or 0) | 0x08000000
+        _popen_init(self, *args, **kwargs)
+
+    subprocess.Popen.__init__ = _popen_no_window
+
+
 from sqlmodel import Session, SQLModel, create_engine  # noqa: E402
 
 from app.config import APP_VERSION  # noqa: E402
