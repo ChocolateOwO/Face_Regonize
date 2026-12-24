@@ -81,6 +81,22 @@ participants. Nothing is ever merged automatically.
   "Forget learned pictures" on the Visitors page.
 - CCTV page: "Face boxes: Light" skips the quick box scans to save GPU.
 
+## Where the pictures are kept
+
+By consent group, under the storage folder:
+
+| Who | Folder |
+| --- | --- |
+| linked to a registration | `visitors/registered/<participant id_first_last>/` |
+| no registration data | `visitors/codename/<codename>/` |
+| declined consent | none: nothing is kept |
+
+Linking, unlinking and merging move the pictures to the matching folder.
+
+A photo batch keeps two copies under `photo_batches/<batch id>/` with the same
+file name: `ORIGINAL/` as uploaded, `MEDIA/` after the face check (declined faces
+blurred).
+
 ## On the CCTV page
 
 A **Central inference** station draws a box on every face: the registered name (green),

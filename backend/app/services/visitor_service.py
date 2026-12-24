@@ -3,12 +3,17 @@ visits per camera zone, a reversible link to a registered Person, and reward
 limits. Off until `enabled` is set. A participant whose latest consent choice
 is "declined" gets no pictures and no visit history.
 
+Pictures are filed by consent group:
+  storage/visitors/registered/<participant id_name>/  linked to a registration
+  storage/visitors/codename/<codename>/               no registration data
+
 Threshold measurements: docs/VISITOR_CODENAMES.md.
 """
 from __future__ import annotations
 
 import json
 import logging
+import re
 import secrets
 import shutil
 import threading
@@ -288,8 +293,46 @@ def _new_codename(session: Session) -> str:
             return name
 
 
-def _folder(visitor_id: str):
-    return STORAGE_PATH / "visitors" / visitor_id
+def _folder_for(session: Session, visitor: Visitor) -> str:
+    """Where this visitor's pictures belong, relative to storage/."""
+    person = session.get(Person, visitor.person_id) if visitor.person_id else None
+    if not person:
+        return f"visitors/codename/{visitor.codename}"
+    name = f"{person.participant_id}_{person.first_name}_{person.last_name}"
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" ._")
+    return f"visitors/registered/{name or person.id}"
+
+
+def _drop_empty(folder) -> None:
+    try:
+        folder.rmdir()  # refuses while anything is still in it
+    except OSError:
+        pass
+
+
+def file_samples(session: Session, visitor: Visitor) -> None:
+    """Move this visitor's pictures to the folder its registration state says.
+    A picture that cannot be moved now stays where it is and is tried again."""
+    target = _folder_for(session, visitor)
+    moved = False
+    for sample in session.exec(select(VisitorSample)
+                               .where(VisitorSample.visitor_id == visitor.id)).all():
+        dest = f"{target}/{sample.id}.jpg"
+        old = STORAGE_PATH / sample.image_path
+        if not sample.image_path or sample.image_path == dest or not old.is_file():
+            continue
+        try:
+            (STORAGE_PATH / target).mkdir(parents=True, exist_ok=True)
+            old.replace(STORAGE_PATH / dest)
+        except OSError:
+            logger.warning("visitor picture %s could not be moved", sample.id, exc_info=True)
+            continue
+        sample.image_path = dest
+        session.add(sample)
+        _drop_empty(old.parent)
+        moved = True
+    if moved:
+        session.commit()
 
 
 def _add_sample(session, visitor, embedding, crop, quality, cfg) -> None:
@@ -310,12 +353,13 @@ def _add_sample(session, visitor, embedding, crop, quality, cfg) -> None:
     sample = VisitorSample(visitor_id=visitor.id, embedding=embedding.astype(np.float32).tobytes(),
                            quality=quality)
     if crop is not None and crop.size:
-        folder = _folder(visitor.id)
+        relative = _folder_for(session, visitor)
+        folder = STORAGE_PATH / relative
         folder.mkdir(parents=True, exist_ok=True)
         ok, jpg = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
         if ok:
             (folder / f"{sample.id}.jpg").write_bytes(jpg.tobytes())
-            sample.image_path = f"visitors/{visitor.id}/{sample.id}.jpg"
+            sample.image_path = f"{relative}/{sample.id}.jpg"
     session.add(sample)
 
 
@@ -413,6 +457,8 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
             _tracks[(camera, visitor.id)] = (tuple(bbox), now)
         if visitor.person_id:
             visitor = _fold(session, visitor.person_id) or visitor
+        else:
+            file_samples(session, visitor)
         return visitor.codename
 
 
@@ -436,6 +482,8 @@ def _fold(session: Session, person_id: str) -> Visitor | None:
                         .order_by(Visitor.created_at)).all()
     for extra in held[1:]:
         merge(session, extra, held[0])
+    if held:
+        file_samples(session, held[0])
     return held[0] if held else None
 
 
@@ -470,13 +518,8 @@ def merge(session: Session, source: Visitor, into: Visitor) -> None:
     if source.person_id and into.person_id and source.person_id != into.person_id:
         raise ValueError("they are linked to different participants; unlink the wrong one first")
     with _lock:
-        folder = _folder(into.id)
         for sample in session.exec(select(VisitorSample)
                                    .where(VisitorSample.visitor_id == source.id)).all():
-            if sample.image_path and (STORAGE_PATH / sample.image_path).exists():
-                folder.mkdir(parents=True, exist_ok=True)
-                (STORAGE_PATH / sample.image_path).replace(folder / f"{sample.id}.jpg")
-                sample.image_path = f"visitors/{into.id}/{sample.id}.jpg"
             sample.visitor_id = into.id
             sample.created_at = datetime.now()  # so the copy in memory is read again
             session.add(sample)
@@ -494,7 +537,7 @@ def merge(session: Session, source: Visitor, into: Visitor) -> None:
             del _tracks[key]
         session.delete(source)
         session.commit()
-        shutil.rmtree(_folder(source.id), ignore_errors=True)
+        file_samples(session, into)
 
 
 def link_person(session: Session, person_id: str, cfg: dict | None = None) -> list[str]:
@@ -544,11 +587,17 @@ def claim_reward(session: Session, visitor: Visitor, reward: str) -> dict:
 
 def _delete_visitor(session: Session, visitor: Visitor) -> None:
     _votes.pop(visitor.id, None)
+    for sample in session.exec(select(VisitorSample)
+                               .where(VisitorSample.visitor_id == visitor.id)).all():
+        if sample.image_path:
+            picture = STORAGE_PATH / sample.image_path
+            picture.unlink(missing_ok=True)
+            _drop_empty(picture.parent)
     for model in (VisitorSample, VisitorVisit, RewardClaim, ZonePass):
         for row in session.exec(select(model).where(model.visitor_id == visitor.id)).all():
             session.delete(row)
     session.delete(visitor)
-    shutil.rmtree(_folder(visitor.id), ignore_errors=True)
+    shutil.rmtree(STORAGE_PATH / "visitors" / visitor.id, ignore_errors=True)  # older layout
 
 
 def forget_person(session: Session, person_id: str) -> None:

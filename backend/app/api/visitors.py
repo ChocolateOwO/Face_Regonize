@@ -137,6 +137,7 @@ def unlink(codename: str, session: Session = Depends(get_session), user: User = 
     visitor.staff_only = True
     session.add(visitor)
     session.commit()
+    visitor_service.file_samples(session, visitor)
     return {"linked": False}
 
 

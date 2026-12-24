@@ -109,6 +109,38 @@ class VisitorTest(unittest.TestCase):
         for sample in self.rows(VisitorSample):
             self.assertTrue((vs.STORAGE_PATH / sample.image_path).exists())
 
+    def folders(self):
+        """Folder of every kept picture; each file must really be there."""
+        paths = [s.image_path for s in self.rows(VisitorSample)]
+        for path in paths:
+            self.assertTrue((vs.STORAGE_PATH / path).is_file(), path)
+        return {path.rsplit("/", 1)[0] for path in paths}
+
+    def test_pictures_are_filed_by_registration(self):
+        name = self.see(face(1))
+        self.assertEqual(self.folders(), {f"visitors/codename/{name}"})
+        vs.link_person(self.s, self.person(face(1)))
+        self.assertEqual(self.folders(), {"visitors/registered/P1_Som_Chai"})
+        self.assertFalse((vs.STORAGE_PATH / f"visitors/codename/{name}").exists())
+        visitor, = self.rows(Visitor)
+        visitor.person_id, visitor.staff_only = None, True
+        self.s.add(visitor)
+        self.s.commit()
+        vs.file_samples(self.s, visitor)
+        self.assertEqual(self.folders(), {f"visitors/codename/{name}"})
+
+    def test_a_name_cannot_leave_the_pictures_folder(self):
+        self.see(face(1))
+        pid = self.person(face(1))
+        person = self.s.get(Person, pid)
+        person.participant_id, person.first_name, person.last_name = "..", "a/b\\c", ".."
+        self.s.add(person)
+        self.s.commit()
+        vs.link_person(self.s, pid)
+        folder, = self.folders()
+        self.assertEqual(folder.split("/")[:2], ["visitors", "registered"])
+        self.assertEqual(len(folder.split("/")), 3)
+
     def test_merge_refuses_two_different_participants(self):
         a, b = self.see(face(1)), self.see(face(2), at=600)
         rows = {v.codename: v for v in self.rows(Visitor)}
