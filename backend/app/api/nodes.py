@@ -47,7 +47,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
 from app.api.recognition import _checked_in_today, _resolve_activity, run_recognition
-from app.auth.deps import get_api_client, get_current_user, get_station_user, is_machine, token_user
+from app.auth.deps import get_api_client, get_current_user, get_station_user, is_machine, require_admin, token_user
 from app.config import NODE_RECORDINGS_DIR, STORAGE_PATH
 from app.database.db import engine as db_engine, get_session
 from app.face_recognition.index import recognition_index
@@ -61,7 +61,7 @@ from app.models.models import (
     Upload,
     User,
 )
-from app.services import events_feed, node_registry, presence_service, storage_service
+from app.services import events_feed, face_device, node_registry, presence_service, storage_service
 from app.services.person_address import call_as_for
 
 logger = logging.getLogger(__name__)
@@ -413,6 +413,27 @@ def node_present(node_id: str, seconds: int = presence_service.DEFAULT_WINDOW_SE
     for person in result["people"]:
         person["call_as"] = addresses.get(person.pop("person_id"))
     return result
+
+
+@router.get("/face-device")
+def face_device_info(user: User = Depends(get_current_user)):
+    """Which chip recognizes faces now, and what this PC could use instead."""
+    return face_device.info()
+
+
+class FaceDeviceBody(BaseModel):
+    device: str
+
+
+@router.put("/face-device")
+def set_face_device(body: FaceDeviceBody, user: User = Depends(require_admin)):
+    try:
+        return face_device.select(body.device)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - the running chip stays
+        logger.warning("Face device %s failed to load", body.device, exc_info=True)
+        raise HTTPException(status_code=503, detail="That chip did not start; the previous one is still in use.") from exc
 
 
 @router.post("/recognize-central")

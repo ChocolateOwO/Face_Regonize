@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { apiGet, apiPostForm, apiPostJson } from "../api/client";
+import { apiGet, apiPostForm, apiPostJson, apiPutJson } from "../api/client";
 import {
   cameraUnavailableReason,
   listCameras,
@@ -114,6 +114,30 @@ function describeCameraError(err: unknown): string {
       return "The selected camera is no longer available. Choose another one.";
     default:
       return err instanceof Error ? err.message : "Could not access the camera.";
+  }
+}
+
+type FaceDevice = { choice: string; running: string; options: { id: string; label: string }[] };
+
+// The virtual camera a sharing program (the Mice Hub) feeds while it holds the
+// real one. Only this name is ever used as a stand-in, never another camera.
+const SHARED_CAMERA = /^Unity Video Capture/i;
+
+/** Open the chosen camera; if another program holds it, open the shared picture. */
+async function openStationCamera(deviceId: string | null): Promise<{ stream: MediaStream; shared: string }> {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { ...videoConstraints(deviceId), ...CAMERA_CONSTRAINTS },
+    });
+    return { stream, shared: "" };
+  } catch (err) {
+    if (!(err instanceof DOMException && err.name === "NotReadableError")) throw err;
+    const stand = (await listCameras()).find((c) => SHARED_CAMERA.test(c.label));
+    if (!stand) throw err;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { ...videoConstraints(stand.deviceId), ...CAMERA_CONSTRAINTS },
+    });
+    return { stream, shared: stand.label };
   }
 }
 
@@ -1776,6 +1800,24 @@ function SingleCameraStation({
   const [light, setLight] = useState(() => localStorage.getItem("cctvBoxRate") === "light");
   const lightRef = useRef(light);
   lightRef.current = light;
+  const [chip, setChip] = useState<FaceDevice | null>(null);
+  const [chipError, setChipError] = useState("");
+  // Set when the camera is held by another program and its shared picture is shown.
+  const [sharedCamera, setSharedCamera] = useState("");
+
+  useEffect(() => {
+    apiGet("/api/node/face-device").then(setChip).catch(() => {});
+  }, []);
+
+  async function changeChip(device: string) {
+    setChipError("Loading that chip…");
+    try {
+      setChip(await apiPutJson("/api/node/face-device", { device }));
+      setChipError("");
+    } catch (err) {
+      setChipError(err instanceof Error ? err.message : "Could not change the chip.");
+    }
+  }
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -1806,9 +1848,8 @@ function SingleCameraStation({
     try {
       const available = await listCameras();
       const match = config.camera_label ? available.find((c) => c.label === config.camera_label) : null;
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { ...videoConstraints(match?.deviceId ?? null), ...CAMERA_CONSTRAINTS },
-      });
+      const { stream, shared } = await openStationCamera(match?.deviceId ?? null);
+      setSharedCamera(shared);
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
 
@@ -2046,24 +2087,39 @@ function SingleCameraStation({
         title={config.display_name}
         subtitle={`${config.node_id}${config.activity_id ? " · " + activityName(config.activity_id) : ""}`}
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {chipError && <span className="text-sm text-gray-500">{chipError}</span>}
             <Badge tone={centralOnline ? "good" : "bad"}>{centralOnline ? "Central connected" : "CENTRAL SERVER DISCONNECTED"}</Badge>
             <Badge tone="good">CENTRAL INFERENCE</Badge>
             <label className="text-sm flex items-center gap-1">
               Face boxes
               <select className="border rounded px-1 py-0.5" value={light ? "light" : "fast"}
                 onChange={(e) => { setLight(e.target.value === "light"); localStorage.setItem("cctvBoxRate", e.target.value); }}>
-                <option value="fast">Fast (more GPU)</option>
-                <option value="light">Light (less GPU)</option>
+                <option value="fast">Fast (more load)</option>
+                <option value="light">Light (less load)</option>
               </select>
             </label>
+            {chip && (
+              <label className="text-sm flex items-center gap-1">
+                Run on
+                <select className="border rounded px-1 py-0.5" value={chip.choice} onChange={(e) => changeChip(e.target.value)}>
+                  <option value="auto">{chip.choice === "auto" ? `Auto (${chip.running})` : "Auto"}</option>
+                  {chip.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </label>
+            )}
           </div>
         }
       />
 
+      {cameraState === "on" && sharedCamera && (
+        <p className="text-sm text-gray-500 mb-2">Another program holds the camera, so this is the picture it shares ({sharedCamera}).</p>
+      )}
+
       <div className="grid lg:grid-cols-[1fr_320px] gap-4">
         <Card className="relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0">
-          <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-contain" style={{ transform: "scaleX(-1)" }} />
+          {/* inset-0 like the face boxes: inside the card's padding the picture is smaller than the overlay */}
+          <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-contain" style={{ transform: "scaleX(-1)" }} />
           {cameraState === "on" && seen && (
             <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
               {seen.faces.map((face, i) => {
