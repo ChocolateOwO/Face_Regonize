@@ -13,10 +13,12 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlmodel import Session
 
 from app.auth.deps import get_api_client
+from app.database.db import engine
 from app.models.models import User
-from app.services import look_service
+from app.services import look_service, zone_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["look"])
@@ -42,6 +44,16 @@ class LookBusy(HTTPException):
                 "retry_after_ms": self.retry_after_ms}
 
 
+def log_zone(source: str | None, faces: list[dict]) -> None:
+    """For a camera set up in Places and linked apps: who was there, and when.
+    No picture is kept. Never breaks a look."""
+    try:
+        with Session(engine) as session:
+            zone_service.looked(session, look_service.clean_source(source), faces)
+    except Exception:  # noqa: BLE001
+        logger.exception("zone log failed")
+
+
 def _http_error(exc: look_service.LookError) -> HTTPException:
     return LookBusy(exc) if exc.status == 429 else HTTPException(exc.status, exc.detail, headers=exc.headers)
 
@@ -50,12 +62,14 @@ def _http_error(exc: look_service.LookError) -> HTTPException:
 def look(
     photo: UploadFile = File(..., description="JPEG frame, at most 2 MiB."),
     source: str | None = Form(None, description="Caller's camera label, e.g. nong-cam-1. Each source gets a fair "
-                                                "turn on the live model; logged, never stored."),
+                                                "turn on the live model. Stored only as a zone log "
+                                                "when an admin set this camera up."),
     want: Literal["faces", "persons"] = Form("faces", description="'persons' is reserved and not implemented."),
     user: User = Depends(get_api_client),
 ):
-    """Detect and identify every face in one JPEG. Nothing is saved, no one is
-    checked in, nothing is published. Faces are sorted largest first; boxes
+    """Detect and identify every face in one JPEG. No picture is saved and no one
+    is checked in. Only when an admin set the `source` camera up in Places and
+    linked apps: who was there and when is logged, and its links are told. Faces are sorted largest first; boxes
     are [x1, y1, x2, y2] normalized to 0-1. Unknown faces carry no identity.
 
     400 not a readable JPEG · 401 bad token · 413 too large (bytes or pixels)
@@ -69,6 +83,7 @@ def look(
         result = look_service.look(data, source=source, user_id=getattr(user, "id", None))
     except look_service.LookError as exc:
         raise _http_error(exc) from exc
+    log_zone(source, result["faces"])
     if source:
         logger.debug("look source=%s faces=%d took_ms=%.1f",
                      _SOURCE_RE.sub("_", source)[:64], len(result["faces"]), result["took_ms"])
@@ -94,9 +109,13 @@ def look_batch(
     items = [(p.file.read(look_service.MAX_PHOTO_BYTES + 1), (sources[i] if sources else None) or None)
              for i, p in enumerate(photos)]
     try:
-        return look_service.look_batch(items, user_id=getattr(user, "id", None))
+        result = look_service.look_batch(items, user_id=getattr(user, "id", None))
     except look_service.LookError as exc:
         raise _http_error(exc) from exc
+    for item in result["items"]:
+        if item.get("status") == 200:
+            log_zone(item.get("source"), item.get("faces") or [])
+    return result
 
 
 class _BodyTooLarge(Exception):

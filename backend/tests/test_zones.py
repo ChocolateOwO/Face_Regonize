@@ -88,6 +88,36 @@ class ZoneTest(unittest.TestCase):
         self.s.commit()
         self.assertEqual(self.rows(ZonePass), [])
 
+    def test_two_apps_read_the_same_place(self):
+        self.camera()
+        pid = self.person(face(1))
+        self.arrive(person_id=pid)
+        first = zs.present(self.s, "Front door", now=T0 + timedelta(seconds=5))
+        self.assertEqual(first, zs.present(self.s, "Front door", now=T0 + timedelta(seconds=5)))
+        self.assertEqual((first["faces_now"], first["unknown_now"], first["people"][0]["name"]), (1, 0, "Som Chai"))
+        self.assertEqual(zs.names(self.s), ["Front door"])
+        self.assertEqual(zs.present(self.s, "Hall", now=T0)["people"], [])
+        self.assertEqual(zs.present(self.s, "Front door", now=T0 + timedelta(seconds=100))["people"], [])
+
+    def test_one_person_seen_both_ways_is_one_pass(self):
+        self.camera()
+        pid = self.person(face(1))
+        code = self.see(face(1), person_id=pid)
+        self.assertEqual(self.arrive(person_id=pid)[0], 1)  # plain look
+        self.assertEqual(self.arrive(code, pid, at=1)[0], 0)  # identify, with a codename
+        self.assertEqual(self.arrive(code, at=2)[0], 0)
+        self.assertEqual(len(self.rows(ZonePass)), 1)
+
+    def test_frames_from_other_programs(self):
+        pid = self.person(face(1))
+        with mock.patch.object(zs, "_sources", {}):
+            zs.looked(self.s, "PC_camera", [{"person_id": pid}])
+            self.assertEqual((zs.sources(), self.rows(ZonePass)), (["PC_camera"], []))  # not set up
+            self.camera("PC_camera")
+            zs.looked(self.s, "PC_camera", [{"status": "unknown"}, {"person_id": pid}])
+            zs.looked(self.s, "", [{"person_id": pid}])
+            self.assertEqual(len(self.rows(ZonePass)), 1)
+
     def test_bad_setup_is_refused(self):
         for entry in ({"kind": "nowhere"}, {"links": [{"type": "app", "url": "file:///etc"}]},
                       {"links": [{"type": "robot", "url": "http://x"}]}):

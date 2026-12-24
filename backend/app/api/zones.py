@@ -7,7 +7,7 @@ from urllib.error import HTTPError
 from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlmodel import Session
 
-from app.auth.deps import get_current_user, require_admin
+from app.auth.deps import get_api_client, get_current_user, require_admin
 from app.database.db import get_session
 from app.models.models import User
 from app.services import hub_devices, zone_service
@@ -33,6 +33,24 @@ def write_camera(camera: str, entry: dict = Body(...), session: Session = Depend
 def delete_camera(camera: str, session: Session = Depends(get_session), user: User = Depends(require_admin)):
     zone_service.remove_camera(session, camera)
     return {"removed": camera}
+
+
+@router.get("/sources")
+def read_sources(user: User = Depends(get_current_user)):
+    """Camera labels other programs used in the last minutes, to set them up too."""
+    return zone_service.sources()
+
+
+@router.get("/names")
+def read_names(session: Session = Depends(get_session), user: User = Depends(get_api_client)):
+    return zone_service.names(session)
+
+
+@router.get("/present")
+def read_present(zone: str, seconds: int = 10, session: Session = Depends(get_session),
+                 user: User = Depends(get_api_client)):
+    """Who is at a place now - for a game, a photobooth or a greeting."""
+    return zone_service.present(session, zone, seconds)
 
 
 @router.get("/found")

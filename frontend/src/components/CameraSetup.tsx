@@ -226,11 +226,19 @@ export default function CameraSetup({ cameras }: { cameras: { id: string; label:
   const [passes, setPasses] = useState<Pass[]>([]);
   const [zone, setZone] = useState("");
   const [error, setError] = useState("");
+  const [sources, setSources] = useState<string[]>([]);
 
   const load = useCallback(() => {
     apiGet("/api/zones/cameras").then(setSetups).catch((e) => setError(message(e)));
   }, []);
   useEffect(load, [load]);
+
+  useEffect(() => {
+    const read = () => apiGet("/api/zones/sources").then(setSources).catch(() => {});
+    read();
+    const timer = window.setInterval(read, REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let gone = false;
@@ -250,11 +258,17 @@ export default function CameraSetup({ cameras }: { cameras: { id: string; label:
     };
   }, [zone]);
 
+  // Cameras of this page, cameras other programs send frames from, and saved ones.
+  const others = [...new Set([...sources, ...Object.keys(setups ?? {})])]
+    .filter((id) => !cameras.some((c) => c.id === id))
+    .map((id) => ({ id, label: setups?.[id]?.name || id }));
+  const rows = [...cameras, ...others];
+
   const zones = [...new Set(Object.values(setups ?? {}).map((s) => s.zone).filter(Boolean))];
 
   return (
     <Card className="mt-4">
-      <h2 className="text-sm font-semibold text-gray-900">Camera setup</h2>
+      <h2 className="text-sm font-semibold text-gray-900">Places and linked apps</h2>
       <p className="text-sm text-gray-500 mb-3">
         Say where each camera is and what to tell when somebody arrives. A camera that is not set up records no passes.
       </p>
@@ -265,8 +279,8 @@ export default function CameraSetup({ cameras }: { cameras: { id: string; label:
       </ol>
       {error && <p className="text-sm text-red-600 mb-2">{error}</p>}
       <div className="flex flex-col gap-2">
-        {cameras.length === 0 && <p className="text-sm text-gray-400">Tick a camera to set it up.</p>}
-        {setups && cameras.map((c) => <CameraForm key={c.id} id={c.id} label={c.label} saved={setups[c.id]} onSaved={load} />)}
+        {rows.length === 0 && <p className="text-sm text-gray-400">Tick a camera to set it up.</p>}
+        {setups && rows.map((c) => <CameraForm key={c.id} id={c.id} label={c.label} saved={setups[c.id]} onSaved={load} />)}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 mt-5 mb-2">

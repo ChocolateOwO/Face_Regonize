@@ -9,10 +9,11 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 import urllib.request
 from datetime import datetime, timedelta
 
-from sqlmodel import Session, select
+from sqlmodel import Session, or_, select
 
 from app.models.models import Person, Setting, Visitor, ZonePass
 from app.services import hub_link, visitor_service
@@ -27,6 +28,9 @@ SEND_TIMEOUT_S = 3
 MAX_GREETING = 200
 DEFAULT_GREETING = "สวัสดีครับ {name}"
 _lock = threading.Lock()
+SOURCE_MEMORY_S = 600
+MAX_SOURCES = 32
+_sources: dict[str, float] = {}  # camera labels other programs sent to /api/look lately; memory only
 
 
 def _stored(session: Session) -> dict:
@@ -177,17 +181,23 @@ def arrived(session: Session, camera: str, seen: list[tuple[str | None, str | No
                    if codename else None)
         if not visitor and not person_id:
             continue  # nobody to tell apart from the next unknown face
+        # The same face may arrive with a codename one way and without it another
+        # (two programs reading one camera), so either id means the same pass.
+        pid = person_id or (visitor.person_id if visitor else None)
+        same = ([ZonePass.visitor_id == visitor.id] if visitor else []) + ([ZonePass.person_id == pid] if pid else [])
         with _lock:
-            who = ZonePass.visitor_id == visitor.id if visitor else ZonePass.person_id == person_id
+            who = or_(*same)
             last = session.exec(select(ZonePass).where(ZonePass.zone == zone, who)
                                 .order_by(ZonePass.last_seen_at.desc()).limit(1)).first()
             if last and now - last.last_seen_at <= timedelta(seconds=cfg["rejoin_seconds"]):
                 last.last_seen_at = max(last.last_seen_at, now)
+                last.visitor_id = last.visitor_id or (visitor.id if visitor else None)
+                last.person_id = last.person_id or pid
                 session.add(last)
                 session.commit()
                 continue
             session.add(ZonePass(zone=zone, camera_id=camera, visitor_id=visitor.id if visitor else None,
-                                 person_id=person_id, at=now, last_seen_at=now))
+                                 person_id=pid, at=now, last_seen_at=now))
             session.commit()
         new += 1
         person = session.get(Person, person_id) if person_id else None
@@ -202,6 +212,59 @@ def arrived(session: Session, camera: str, seen: list[tuple[str | None, str | No
                 "registered": bool(name), "at": now.isoformat(),
             })
     return new
+
+
+def looked(session: Session, source: str, faces: list[dict]) -> None:
+    """A frame another program sent in (/api/look): log who is in it when that
+    camera label was set up here, and remember the label so it can be set up."""
+    if not source:
+        return
+    _sources.pop(source, None)
+    _sources[source] = time.monotonic()
+    while len(_sources) > MAX_SOURCES:
+        _sources.pop(next(iter(_sources)))
+    seen = [(f.get("codename"), f.get("person_id")) for f in faces if f.get("codename") or f.get("person_id")]
+    if seen:
+        arrived(session, source, seen)
+
+
+def sources() -> list[str]:
+    since = time.monotonic() - SOURCE_MEMORY_S
+    return sorted(name for name, at in list(_sources.items()) if at >= since)
+
+
+def names(session: Session) -> list[str]:
+    """The places a set-up camera watches."""
+    return sorted({e["zone"] or e["name"] or camera for camera, e in setup(session).items()})
+
+
+def present(session: Session, zone: str, seconds: int = 10, now: datetime | None = None) -> dict:
+    """Who was seen at a place within the last `seconds`. Read only, so any
+    number of apps can ask about the same place. Field names match
+    /api/node/{id}/present; a stranger with no codename is not counted."""
+    seconds = max(1, min(int(seconds), 60))
+    since = (now or datetime.now()) - timedelta(seconds=seconds)
+    rows = session.exec(select(ZonePass).where(ZonePass.zone == zone, ZonePass.last_seen_at >= since)
+                        .order_by(ZonePass.last_seen_at.desc()).limit(100)).all()
+    people, done = [], set()
+    for row in rows:
+        visitor = session.get(Visitor, row.visitor_id) if row.visitor_id else None
+        pid = row.person_id or (visitor.person_id if visitor else None)
+        person = session.get(Person, pid) if pid else None
+        key = person.id if person else (visitor.id if visitor else None)
+        if not key or key in done or (person and visitor_service.declined(session, person.id)):
+            continue
+        done.add(key)
+        code = visitor.codename if visitor else None
+        if person:
+            people.append({"status": "matched", "participant_id": person.participant_id,
+                           "name": f"{person.first_name} {person.last_name}".strip(),
+                           "first_name": person.first_name, "call_as": person.call_as, "codename": code,
+                           "title": person.title, "language": person.language})
+        else:
+            people.append({"status": "unknown", "codename": code})
+    return {"zone": zone, "seconds": seconds, "faces_now": len(people),
+            "unknown_now": sum(p["status"] == "unknown" for p in people), "people": people}
 
 
 def passes(session: Session, zone: str | None = None, limit: int = 100) -> list[dict]:
