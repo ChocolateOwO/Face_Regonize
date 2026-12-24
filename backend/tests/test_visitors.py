@@ -75,6 +75,14 @@ class VisitorTest(unittest.TestCase):
         self.assertEqual(len(self.rows(Visitor)), 1)
         self.assertEqual(len(self.rows(VisitorSample)), 1)
 
+    def test_two_new_faces_at_once_both_get_a_codename(self):
+        vs.save_settings(self.s, {"new_frames": 3})
+        now = datetime(2026, 12, 24, 12)
+        first = [vs._confirmed(face(a), now, vs.get_settings(self.s)) for a in (1, 2)]
+        second = [vs._confirmed(face(a), now, vs.get_settings(self.s)) for a in (1, 2)]
+        third = [vs._confirmed(face(a), now, vs.get_settings(self.s)) for a in (2, 1)]
+        self.assertEqual((first, second, third), ([False, False], [False, False], [True, True]))
+
     def test_side_face_never_starts_a_codename(self):
         self.assertIsNone(self.see(face(1), bbox=(0, 0, 200, 250), frontal=False))
         self.assertEqual(self.rows(Visitor), [])

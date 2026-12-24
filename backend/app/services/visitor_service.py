@@ -270,12 +270,12 @@ def _confirmed(embedding: np.ndarray, now: datetime, cfg) -> bool:
         return True
     _pending[:] = [p for p in _pending if now - p[1] <= timedelta(seconds=PENDING_SECONDS)]
     unit = _unit(embedding)
-    for entry in _pending:
+    for i, entry in enumerate(_pending):
         if float(entry[0] @ unit) >= cfg["match_threshold"]:
             entry[0], entry[1], entry[2] = unit, now, entry[2] + 1
             if entry[2] < cfg["new_frames"]:
                 return False
-            _pending.remove(entry)
+            del _pending[i]  # not remove(): comparing entries compares whole embeddings
             return True
     _pending.append([unit, now, 1])
     return False
