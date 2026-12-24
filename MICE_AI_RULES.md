@@ -9,6 +9,11 @@ This repo's own rule files (AGENTS.md, CLAUDE.md, PROJECT_RULES.md and the like)
 6. New machine: a short "run it on a new PC" section lives in README (install steps, where secrets live, test command). Keep it true.
 7. Back up a file before overwriting it; never commit keys, passwords, face photos or private data (this repo may be public).
 8. Every change: say what was not tested.
-9. Shared skills (`.agents/skills/`): bundled in git so every PC and AI (Claude, Codex, Gemini) uses the same skills. Read the matching `SKILL.md` before working:
-   - UI / web design: `.agents/skills/frontend-design/SKILL.md` (visual direction, typography) and `.agents/skills/webapp-design/SKILL.md` (tokens, layout, states, responsive checks)
-   - Communication & token thrift: `.agents/skills/caveman/SKILL.md`, `.agents/skills/plain-speak/SKILL.md`, `.agents/skills/token-thrift/SKILL.md`
+9. Shared skills (`.agents/skills/`, list in its `README.md`): bundled in git so every PC and AI (Claude, Codex, Gemini) uses the same skills. Read the matching `SKILL.md` yourself, without being asked:
+   - Before making or changing a web page: `webapp-design` and `impeccable` (and `frontend-design` for a new look)
+   - After changing a web page: open the real page and look at it at phone and desktop width with test data, then go through `agent-browser`, `break-ui` and `fix-layout-shift`. Say which of these you ran.
+   - Animation: `animate` before, `review-animations` after (`animation-performance` when it is not smooth)
+   - Communication & token thrift: `caveman`, `plain-speak`, `token-thrift`
+   - If a skill or a tool it needs is missing, say so. Never claim a skill was used when it was not.
+10. Work on a branch and open a pull request. Do not push to `main`. Before starting, fetch and check that nobody else is working on the same files.
+11. From 4 files or about 150 changed lines, write a short plan first. For 8 files or more, or risky work (login, data, install, update), have a second AI argue against the plan, at most 2 rounds.
