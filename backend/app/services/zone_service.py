@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from sqlmodel import Session, select
 
 from app.models.models import Person, Setting, Visitor, ZonePass
-from app.services import visitor_service
+from app.services import hub_link, visitor_service
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,8 @@ KINDS = ("passage", "entrance", "activity", "other")
 LINK_TYPES = ("app", "hardware")
 MAX_LINKS = 8
 SEND_TIMEOUT_S = 3
+MAX_GREETING = 200
+DEFAULT_GREETING = "สวัสดีครับ {name}"
 _lock = threading.Lock()
 
 
@@ -65,6 +67,8 @@ def save_camera(session: Session, camera: str, entry: dict) -> dict:
     if not camera or kind not in KINDS or not isinstance(links, list) or len(links) > MAX_LINKS:
         raise ValueError("bad camera setup")
     clean = {"name": _text(entry.get("name", ""), 80), "kind": kind, "links": [_link(x) for x in links]}
+    clean["greet"] = entry.get("greet") is True
+    clean["greeting"] = _text(entry.get("greeting", ""), MAX_GREETING)
     zone = _text(entry.get("zone", ""), 80)
     stored = _stored(session)
     stored[camera] = clean
@@ -114,6 +118,39 @@ def _dispatch(links: list[dict], message: dict) -> None:
     threading.Thread(target=_deliver, args=(links, message), daemon=True).start()
 
 
+def greeting_text(template: str, name: str) -> str:
+    """The sentence to say, with {name} filled in."""
+    return (template.strip() or DEFAULT_GREETING).replace("{name}", name)
+
+
+def call_name(session: Session, visitor: Visitor | None, person: Person | None) -> str:
+    """What to call a registered person; "" for anybody not registered."""
+    if visitor and not person and visitor.person_id:
+        person = session.get(Person, visitor.person_id)
+    if not person:
+        return ""
+    return (person.call_as or "").strip() or f"คุณ{person.first_name}".strip()
+
+
+def say(text: str) -> None:
+    """Ask Mice Hub to say this on this PC's speakers. Raises when it cannot."""
+    base = hub_link.base_url()
+    if not base:
+        raise RuntimeError("this PC is not linked to Mice Hub")
+    send(f"{base}/api/speak", {"text": text, "from": "Reconize"})
+
+
+def _say_quietly(text: str) -> None:
+    try:
+        say(text)
+    except Exception as exc:  # noqa: BLE001 - no voice must not stop recognition
+        logger.warning("greeting was not said: %s", exc)
+
+
+def _greet(text: str) -> None:
+    threading.Thread(target=_say_quietly, args=(text,), daemon=True).start()
+
+
 def _name(session: Session, visitor: Visitor | None, person: Person | None) -> tuple[str, str]:
     """(registered name or "", codename or "")."""
     if visitor and not person and visitor.person_id:
@@ -153,8 +190,11 @@ def arrived(session: Session, camera: str, seen: list[tuple[str | None, str | No
                                  person_id=person_id, at=now, last_seen_at=now))
             session.commit()
         new += 1
+        person = session.get(Person, person_id) if person_id else None
+        called = call_name(session, visitor, person) if entry.get("greet") else ""
+        if called:
+            _greet(greeting_text(entry.get("greeting", ""), called))
         if entry["links"]:
-            person = session.get(Person, person_id) if person_id else None
             name, code = _name(session, visitor, person)
             _dispatch(entry["links"], {
                 "event": "person_arrived", "zone": zone, "zone_kind": entry["kind"],

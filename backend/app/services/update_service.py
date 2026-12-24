@@ -803,10 +803,11 @@ def _spawn_updater(tag: str, sha: str, version: str, tree: str = "") -> dict:
     env["PYTHONIOENCODING"] = "utf-8"
 
     creationflags = 0
+    # CREATE_NO_WINDOW without DETACHED_PROCESS: with DETACHED_PROCESS Windows
+    # ignores CREATE_NO_WINDOW and every console child opens a visible window.
     if os.name == "nt":
         creationflags = (
-            getattr(subprocess, "DETACHED_PROCESS", 0)
-            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
             | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         )
 

@@ -13,6 +13,8 @@ interface Setup {
   kind: Kind;
   zone: string;
   links: Link[];
+  greet?: boolean;
+  greeting?: string;
 }
 interface Pass {
   zone: string;
@@ -84,6 +86,16 @@ function CameraForm({ id, label, saved, onSaved }: { id: string; label: string; 
     }
   }
 
+  async function hear() {
+    setNote("Sending the greeting…");
+    try {
+      const r = await apiPostJson("/api/zones/test-greeting", { text: form.greeting ?? "" });
+      setNote(r.ok ? `Listen: ${r.detail}` : `Not said: ${r.detail}`);
+    } catch (e) {
+      setNote(message(e));
+    }
+  }
+
   async function clear() {
     try {
       await apiDelete(`/api/zones/cameras/${encodeURIComponent(id)}`);
@@ -121,6 +133,23 @@ function CameraForm({ id, label, saved, onSaved }: { id: string; label: string; 
               ))}
             </select>
           </label>
+        </div>
+        <div className="text-sm text-gray-600">
+          <label className="flex items-center gap-2 min-h-10">
+            <input type="checkbox" className="w-4 h-4" checked={form.greet === true}
+              onChange={(e) => set({ greet: e.target.checked })} />
+            Say hello on this computer's speaker (off: only record who passed)
+          </label>
+          {form.greet && (
+            <div className="flex flex-wrap gap-2 mt-1">
+              <div className="flex-1 min-w-48">
+                <Input value={form.greeting ?? ""} maxLength={200} placeholder="สวัสดีครับ {name}" aria-label="What to say"
+                  onChange={(e) => set({ greeting: e.target.value })} />
+              </div>
+              <Button variant="secondary" onClick={hear}>Hear it</Button>
+              <p className="w-full">{"{name}"} is the person's "call as" name, or their first name. Only registered people are greeted, and again only after a while away. Needs Mice Hub.</p>
+            </div>
+          )}
         </div>
         <div className="text-sm text-gray-600">
           When somebody arrives, tell these
