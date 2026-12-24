@@ -22,6 +22,12 @@ interface Pass {
   at: string;
 }
 
+interface Found {
+  linked: boolean;
+  items: (Link & { note: string })[];
+  problems: string[];
+}
+
 const KINDS: Record<Kind, string> = {
   passage: "Walkway (people pass)",
   entrance: "Entrance",
@@ -37,6 +43,8 @@ const message = (e: unknown) => (e instanceof Error ? e.message : "Could not rea
 function CameraForm({ id, label, saved, onSaved }: { id: string; label: string; saved?: Setup; onSaved: () => void }) {
   const [form, setForm] = useState<Setup>(saved ?? EMPTY);
   const [note, setNote] = useState("");
+  const [found, setFound] = useState<Found | null>(null);
+  const [looking, setLooking] = useState(false);
   const set = (change: Partial<Setup>) => {
     setForm((f) => ({ ...f, ...change }));
     setNote("");
@@ -51,6 +59,18 @@ function CameraForm({ id, label, saved, onSaved }: { id: string; label: string; 
       onSaved();
     } catch (e) {
       setNote(message(e));
+    }
+  }
+
+  async function look() {
+    setLooking(true);
+    setNote("");
+    try {
+      setFound(await apiGet("/api/zones/found"));
+    } catch (e) {
+      setNote(message(e));
+    } finally {
+      setLooking(false);
     }
   }
 
@@ -118,11 +138,48 @@ function CameraForm({ id, label, saved, onSaved }: { id: string; label: string; 
             </div>
           ))}
           <div className="mt-2">
-            <Button variant="secondary" disabled={form.links.length >= 8}
-              onClick={() => set({ links: [...form.links, { type: "app", name: "", url: "" }] })}>
-              Add app or hardware
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" disabled={looking} onClick={look}>
+                {looking ? "Looking…" : found ? "Look again" : "Pick from what is connected"}
+              </Button>
+              <Button variant="secondary" disabled={form.links.length >= 8}
+                onClick={() => set({ links: [...form.links, { type: "app", name: "", url: "" }] })}>
+                Type an address
+              </Button>
+            </div>
           </div>
+          {found && (
+            <div className="mt-2" aria-live="polite">
+              {!found.linked && <p>This PC is not linked to Mice Hub, so there is no list. Open Reconize from the Hub, or type an address.</p>}
+              {found.problems.map((p) => <p key={p} className="text-red-600">{p}</p>)}
+              {found.linked && found.items.length === 0 && found.problems.length === 0 && (
+                <p>Nothing found. Open an app or connect a board, then look again.</p>
+              )}
+              <ul className="flex flex-col gap-1">
+                {found.items.map((item) => {
+                  const added = form.links.some((l) => l.url === item.url);
+                  return (
+                    <li key={`${item.type}-${item.name}-${item.note}`}>
+                      <button type="button" disabled={!item.url || added || form.links.length >= 8}
+                        className="w-full min-h-10 text-left px-3 py-2 border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-60 disabled:hover:bg-transparent"
+                        onClick={() => set({ links: [...form.links, { type: item.type, name: item.name, url: item.url }] })}>
+                        <span className="font-medium text-gray-900 break-words">{item.name}</span>{" "}
+                        <span className="text-gray-500">
+                          {item.type === "app" ? "App" : "Hardware"} · {item.note}
+                          {added ? " · added" : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {found.items.length > 0 && (
+                <p className="mt-1">
+                  Picking one fills in its address. It reacts only if it is made to take this message. Press Test to check.
+                </p>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button onClick={save}>Save</Button>
@@ -172,6 +229,11 @@ export default function CameraSetup({ cameras }: { cameras: { id: string; label:
       <p className="text-sm text-gray-500 mb-3">
         Say where each camera is and what to tell when somebody arrives. A camera that is not set up records no passes.
       </p>
+      <ol className="list-decimal pl-5 mb-3 text-sm text-gray-500">
+        <li>Tick a camera above, then open its row here.</li>
+        <li>Type the place, and pick the kind of place.</li>
+        <li>Press Save. To also tell an app or a board, add it before you save.</li>
+      </ol>
       {error && <p className="text-sm text-red-600 mb-2">{error}</p>}
       <div className="flex flex-col gap-2">
         {cameras.length === 0 && <p className="text-sm text-gray-400">Tick a camera to set it up.</p>}
