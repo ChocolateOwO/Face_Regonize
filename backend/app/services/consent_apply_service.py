@@ -15,6 +15,7 @@ from app.models.models import PhotoBatch, PhotoBatchFace, PhotoBatchPhoto
 from app.services import batch_edit_lock, visitor_service
 from app.services import face_geometry_service as geometry
 from app.services import photo_regeneration_service as prs
+from app.services import publish_privacy
 
 logger = logging.getLogger(__name__)
 
@@ -39,13 +40,13 @@ def republish(session: Session, person_id: str, *, unmask: bool) -> dict:
     from app.services.photo_processing_service import _consent_status
 
     status = _consent_status(session, person_id)
-    masked = status == "declined"
+    masked = status in publish_privacy.BLURRED_CHOICES
     out = {"updated": 0, "waiting": 0, "failed": 0, "on_drive": 0}
     mine = session.exec(select(PhotoBatchFace).where(PhotoBatchFace.person_id == person_id)).all()
     if masked:
         stale = {f.photo_id for f in mine if f.consent_status_at_processing != status or not f.blurred}
     elif unmask:
-        stale = {f.photo_id for f in mine if f.consent_status_at_processing == "declined"}
+        stale = {f.photo_id for f in mine if f.consent_status_at_processing in publish_privacy.BLURRED_CHOICES}
     else:
         stale = set()
 

@@ -7,6 +7,8 @@ import unittest
 import cv2
 import numpy as np
 
+from app.services import publish_privacy
+
 
 SOURCE = Path(__file__).resolve().parents[1] / 'app/services/photo_processing_service.py'
 TREE = ast.parse(SOURCE.read_text(encoding='utf-8'))
@@ -14,7 +16,7 @@ TREE = ast.parse(SOURCE.read_text(encoding='utf-8'))
 
 class MediaPolicyTests(unittest.TestCase):
     def render(self, rows, logo=False):
-        namespace = {'np': np, 'cv2': cv2}
+        namespace = {'np': np, 'cv2': cv2, 'publish_privacy': publish_privacy}
         # Phase D1 added the style dispatch (_apply_privacy_mask) in front of
         # _blur_region; the production block extracted below now calls that
         # instead. Compiling the real helpers keeps this a test of the real

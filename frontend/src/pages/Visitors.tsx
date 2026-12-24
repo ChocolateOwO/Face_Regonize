@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiDelete, apiGet, apiPostJson, apiPutJson } from "../api/client";
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Spinner, Tabs } from "../components/ui";
+import PointCounts from "../components/PointCounts";
 
 interface Visit {
   zone: string;
@@ -229,6 +230,7 @@ export default function Visitors() {
     <div>
       <PageHeader title="Visitors" subtitle="Faces seen by the live cameras, by codename and zone" />
       {isAdmin && <SettingsCard onSaved={load} />}
+      <PointCounts isAdmin={isAdmin} />
       {counts && (
         <p className="text-sm text-gray-700 mb-3">
           <b>People today: {counts.total}</b> (registered {counts.registered}, codename only {counts.codename_only}).

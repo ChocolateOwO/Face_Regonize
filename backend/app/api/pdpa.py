@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlmodel import Session, select
 
 from app.services import consent_apply_service
+from app.services import publish_privacy
 from app.auth.deps import ADMIN_ROLE, get_current_user, get_station_user
 from app.database.db import get_session
 from app.models.models import ConsentRecord, Person, User
@@ -35,8 +36,8 @@ def record_consent(body: RecordConsentBody, session: Session = Depends(get_sessi
     """The kiosk records a participant's own answer (source "kiosk"); an admin
     may record an override (source "admin"). A non-admin station account may
     only record kiosk answers."""
-    if body.choice not in ("consented", "declined"):
-        raise HTTPException(400, "choice must be 'consented' or 'declined'")
+    if body.choice not in publish_privacy.CHOICES:
+        raise HTTPException(400, "choice must be one of: " + ", ".join(publish_privacy.CHOICES))
     if body.source not in ("kiosk", "admin"):
         raise HTTPException(400, "source must be 'kiosk' or 'admin'")
     if body.source == "admin" and user.role != ADMIN_ROLE:
@@ -94,10 +95,10 @@ def list_status(page: int | None = None, page_size: int = 50, status: str | None
 
     page = max(1, int(page))
     page_size = page_size if page_size in ALLOWED_PAGE_SIZES else DEFAULT_PAGE_SIZE
-    counts = {"all": len(out), "consented": 0, "declined": 0, "pending": 0}
+    counts = {"all": len(out), "consented": 0, "no_publish": 0, "declined": 0, "pending": 0}
     for row in out:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
-    if status in ("consented", "declined", "pending"):
+    if status in (*publish_privacy.CHOICES, "pending"):
         out = [r for r in out if r["status"] == status]
     if q and q.strip():
         needle = q.strip().lower()

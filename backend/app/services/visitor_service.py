@@ -26,8 +26,9 @@ import numpy as np
 from sqlmodel import Session, func, select
 
 from app.config import STORAGE_PATH
+from app.services import publish_privacy
 from app.models.models import (Attendance, ConsentRecord, Person, RewardClaim, Setting,
-                               Visitor, VisitorSample, VisitorVisit, ZonePass)
+                               PointPlay, Visitor, VisitorSample, VisitorVisit, ZonePass)
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,9 @@ NEW_ANGLE = 0.75  # a sure match scoring under this is a view worth keeping
 # Where each codename's face was last, so a head that turns away keeps its
 # codename: (camera, visitor_id) -> (bbox, last seen). In memory only.
 _tracks: dict[tuple[str, str], tuple] = {}
+# (place, visitor) -> the latest look at them, for choosing who is playing
+_live: dict[tuple[str, str], tuple] = {}
+LIVE_KEEP_SECONDS = 30
 TRACK_SECONDS = 3
 TRACK_OVERLAP = 0.3
 
@@ -316,7 +320,7 @@ def _folder_for(session: Session, visitor: Visitor) -> str:
     person = session.get(Person, visitor.person_id) if visitor.person_id else None
     if not person:
         return f"visitors/codename/{visitor.codename}"
-    group = "declined" if declined(session, person.id) else "registered"
+    group = "declined" if person.id in publish_privacy.blurred_people(session) else "registered"
     name = f"{person.participant_id}_{person.first_name}_{person.last_name}"
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" ._")
     return f"visitors/{group}/{name or person.id}"
@@ -382,7 +386,7 @@ def _add_sample(session, visitor, embedding, crop, quality, cfg) -> None:
     session.add(sample)
 
 
-def _touch_visit(session, visitor, camera: str, now: datetime, cfg) -> bool:
+def _touch_visit(session, visitor, camera: str, now: datetime, cfg, face_px: int = 0) -> bool:
     """Extend or open the visit. True when a fresh snapshot is due."""
     zone = cfg["zones"].get(camera, camera)
     visit = session.exec(select(VisitorVisit).where(VisitorVisit.visitor_id == visitor.id,
@@ -390,9 +394,10 @@ def _touch_visit(session, visitor, camera: str, now: datetime, cfg) -> bool:
                          .order_by(VisitorVisit.last_seen_at.desc()).limit(1)).first()
     if not visit or now - visit.last_seen_at > timedelta(seconds=cfg["rejoin_seconds"]):
         session.add(VisitorVisit(visitor_id=visitor.id, zone=zone, cameras=[camera],
-                                 started_at=now, last_seen_at=now, last_snapshot_at=now))
+                                 started_at=now, last_seen_at=now, last_snapshot_at=now, max_face_px=face_px))
         return True
     visit.last_seen_at = max(visit.last_seen_at, now)
+    visit.max_face_px = max(visit.max_face_px, face_px)
     if camera not in visit.cameras:
         visit.cameras = visit.cameras + [camera]  # a new list, so the ORM notices
     due = now - visit.last_snapshot_at >= timedelta(seconds=cfg["snapshot_seconds"])
@@ -466,7 +471,7 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
         visitor.last_seen_at = now
         session.add(visitor)
         session.flush()
-        due = _touch_visit(session, visitor, camera, now, cfg)
+        due = _touch_visit(session, visitor, camera, now, cfg, int(face_px))
         held = len(session.exec(select(VisitorSample.id)
                                 .where(VisitorSample.visitor_id == visitor.id)).all())
         early = held < min(EARLY_SAMPLES, cfg["max_samples"])
@@ -480,7 +485,22 @@ def observe(session: Session, *, camera: str, embedding: np.ndarray, det_score: 
             visitor = _fold(session, visitor.person_id) or visitor
         else:
             file_samples(session, visitor)
+        if not still:
+            _remember(cfg["zones"].get(camera, camera), visitor.id, now, face_px, crop, embedding)
         return visitor.codename
+
+
+def _remember(zone, visitor_id, now, face_px, crop, embedding) -> None:
+    for key in [k for k, f in _live.items() if (now - f[0]).total_seconds() > LIVE_KEEP_SECONDS]:
+        del _live[key]
+    _live[(zone, visitor_id)] = (now, face_px, None if crop is None else crop.copy(), embedding)
+
+
+def live_faces(zone: str, seconds: int, now: datetime | None = None) -> list[tuple]:
+    """(visitor_id, face_px, crop, embedding) seen at a place just now. Memory only."""
+    since = (now or datetime.now()) - timedelta(seconds=seconds)
+    with _lock:
+        return [(vid, *f[1:]) for (z, vid), f in _live.items() if z == zone and f[0] >= since]
 
 
 def _surely(session, visitor, embedding, cfg) -> bool:
@@ -545,7 +565,7 @@ def merge(session: Session, source: Visitor, into: Visitor) -> None:
             sample.visitor_id = into.id
             sample.created_at = datetime.now()  # so the copy in memory is read again
             session.add(sample)
-        for model in (VisitorVisit, RewardClaim, ZonePass):
+        for model in (VisitorVisit, RewardClaim, ZonePass, PointPlay):
             for row in session.exec(select(model).where(model.visitor_id == source.id)).all():
                 row.visitor_id = into.id
                 session.add(row)
@@ -622,7 +642,7 @@ def _delete_visitor(session: Session, visitor: Visitor) -> None:
             picture = STORAGE_PATH / sample.image_path
             picture.unlink(missing_ok=True)
             _drop_empty(picture.parent)
-    for model in (VisitorSample, VisitorVisit, RewardClaim, ZonePass):
+    for model in (VisitorSample, VisitorVisit, RewardClaim, ZonePass, PointPlay):
         for row in session.exec(select(model).where(model.visitor_id == visitor.id)).all():
             session.delete(row)
     session.delete(visitor)

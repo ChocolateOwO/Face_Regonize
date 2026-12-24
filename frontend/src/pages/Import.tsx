@@ -30,7 +30,7 @@ interface PreviewRow {
   // What the registration form said about PDPA consent.
   //   null      no consent column, or the cell was blank -> stays PENDING
   //   "unknown" the cell had text that could not be interpreted -> no record
-  consent: "consented" | "declined" | "unknown" | null;
+  consent: "consented" | "no_publish" | "declined" | "unknown" | null;
 }
 
 interface PreviewOkResponse {
@@ -419,7 +419,7 @@ export default function Import() {
               {preview.consent_column && (
                 <div className="mt-1">
                   Consent read from the form: {preview.consented_count} consented ·{" "}
-                  {preview.declined_count} not consented
+                  {preview.declined_count} do not publish
                   {preview.unknown_consent_count > 0 && (
                     <span className="text-amber-600">
                       {" "}· {preview.unknown_consent_count} unreadable answer(s), imported as pending
@@ -448,7 +448,8 @@ export default function Import() {
                       <td className="px-4 py-2">{r.has_photo ? "✓" : "✕"}</td>
                       <td className="px-4 py-2">
                         {r.consent === "consented" && <Badge tone="good">CONSENTED</Badge>}
-                        {r.consent === "declined" && <Badge tone="bad">NOT CONSENTED</Badge>}
+                        {r.consent === "no_publish" && <Badge tone="warn">DO NOT PUBLISH</Badge>}
+                        {r.consent === "declined" && <Badge tone="bad">DO NOT RECOGNIZE</Badge>}
                         {r.consent === "unknown" && <Badge tone="warn">UNKNOWN</Badge>}
                         {r.consent == null && <span className="text-gray-400">PENDING</span>}
                       </td>

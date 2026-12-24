@@ -17,10 +17,13 @@ from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
 import psutil
+from sqlmodel import Session
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.services import local_video_experiment as video, video_devices as devices
 from app.services import inference_priority, video_render as render
 from app.services.scan_settings import ScanSettings
+from app.services import publish_privacy
+from app.database.db import engine
 
 logger = logging.getLogger(__name__)
 MAX_PENDING = 32
@@ -492,8 +495,10 @@ def _render(job_id, source_key, source, parent, path, cancelled, report):
     else:
         detect = lambda frame, timings: devices.detect(frame, device, timings)
     media = source.get('media') or {}
+    with Session(engine) as session:
+        masked = publish_privacy.blurred_people(session)
     return render.render_source(
-        source_path=path, final_path=render.output_path(job_id, source_key), settings=settings, names=names_snapshot(job_id),
+        masked=masked, source_path=path, final_path=render.output_path(job_id, source_key), settings=settings, names=names_snapshot(job_id),
         index=index, threshold=(parent.get('model') or {})['threshold'], detect=detect, nominal_fps=media.get('fps') or 0,
         expected_frames=int(media.get('frame_count') or 0), duration_seconds=float(media.get('duration_seconds') or 0),
         cancelled=cancelled, report=report, label=source.get('filename') or source_key)

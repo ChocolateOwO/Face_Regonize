@@ -89,29 +89,39 @@ By consent group, under the storage folder:
 | --- | --- |
 | linked to a registration | `visitors/registered/<participant id_first_last>/` |
 | no registration data | `visitors/codename/<codename>/` |
-| declined consent | `visitors/declined/<participant id_first_last>/` |
+| do not recognize (staff) | `visitors/declined/<participant id_first_last>/` |
 
 Linking, unlinking, merging and a changed answer move the pictures to the matching folder.
 
-Pictures of a person who declined are only kept: they are not used to recognise or
-learn anyone, and cameras record nothing new for that person. What was recorded
-before stays under their name. "Delete face pictures of people who said no after"
-(Visitors page) is in days and counts from the first "no"; 0, the default, never
-deletes. It removes the pictures only, not the visits. Picture files are served to
-signed-in accounts only. A declined person whose face no longer matches the live
-index could still be given a new codename.
+## Consent: one question
+
+Registration and the kiosk ask one thing: may photos showing your face be published?
+That the event uses face recognition is a notice, not a question.
+
+| Answer | Recorded as | Recognized and counted | Published or broadcast |
+| --- | --- | --- | --- |
+| yes | `consented` | yes | shown |
+| no | `no_publish` | yes | blurred |
+| staff turns recognition off | `declined` | no new visits or pictures | blurred |
+
+A face that may belong to a blurred person is blurred too. A face that matches nobody is shown.
+An earlier plain "no" (kiosk or import) counts as `no_publish`; migration 018 adds that record and
+keeps the old one. In imports only words such as "do not recognize" / "ไม่ให้จำหน้า" give `declined`.
+
+Pictures of a `declined` person are only kept: they are not used to recognise or learn anyone.
+"Delete face pictures of people who said no after" (Visitors page) applies to them, in days from
+the first "no"; 0, the default, never deletes. It removes the pictures only, not the visits.
 
 ## Changing the answer
 
 Published photos are rendered again from the originals:
 
-- Declined, from the participant page, the kiosk or an import: their face is blurred.
-- Consented, recorded by staff on the participant page: the blur is removed.
-- Consented from the kiosk or an import: published photos stay blurred.
+- No, or recognition off, from the participant page, the kiosk or an import: the face is blurred.
+- Yes, recorded by staff on the participant page: the blur is removed.
+- Yes from the kiosk or an import: published photos stay blurred.
 
-The page shows how many photos were redone, are waiting (the batch is busy) or
-failed. Record the answer again to retry. Copies already downloaded or uploaded to
-Google Drive are not changed.
+The page shows how many photos were redone, are waiting (the batch is busy) or failed. Record the
+answer again to retry. Copies already downloaded or uploaded to Google Drive are not changed.
 
 ## Name or codename
 
@@ -122,8 +132,8 @@ history and codenames stay as they are. A registration made later, or matched fr
 another camera or app, shows the earlier history under the name too.
 
 A photo batch keeps two copies under `photo_batches/<batch id>/` with the same
-file name: `ORIGINAL/` as uploaded, `MEDIA/` after the face check (declined faces
-blurred).
+file name: `ORIGINAL/` as uploaded, `MEDIA/` after the face check (faces of people
+who said no blurred).
 
 ## On the CCTV page
 
@@ -152,6 +162,24 @@ declined consent: let them play anyway.
 
 `POST /api/visitors/{codename}/reward` with `{"reward": "..."}` answers
 `allowed`, `warn` and `claims_before` under the replay policy.
+
+## Points: who is playing, and counts
+
+A point is a zone (or a camera name) where a game, booth or check-in happens.
+
+- `GET /api/zones/players?zone=&seconds=10` (signed-in or machine token):
+  `{"zone","picker":{"enabled","timeout_s"},"people":[{"id","codename","photo","closest","publish"}]}`.
+  Empty unless an admin ticked the picker for that point. Nearest face first, at most 8, no real names.
+  A person who said no arrives blurred and is picked by codename.
+- `POST /api/zones/plays` `{"zone","app","play_id","event":"start"|"end","players":[id],"guessed":bool}`
+  answers `{"ok":true}`. Sending it again changes nothing. Players may be named at the end.
+  A round with no end after 30 minutes counts as played with no time.
+- `GET /api/zones/counts?since=&until=` (signed-in): per point `passed`, `interested`, `played`,
+  each with `total` (different people over the days) and `now` (last 10 seconds). Without a game
+  signal or picker, `played` is a copy of `interested` marked `estimate`.
+- `PUT /api/zones/points` (admin): `mode` `quick` (seen is enough) or `interest`
+  (`stay_seconds`, `min_face_px`), `pick`, `signal`, `timeout_s`. Visits are stored raw, so
+  changing a setting recounts the past. Visits from before migration 017 have no face size.
 
 ## Photobooth photos
 

@@ -32,6 +32,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from app.services import inference_priority
+from app.services import publish_privacy
 from app.services import local_video_experiment as video
 from app.services import video_render_media as media
 from app.services import video_render_overlay as overlay
@@ -154,7 +155,8 @@ class ByteBudgetQueue:
 
 def render_source(*, source_path: Path, final_path: Path, settings: dict, names: dict, index, threshold: float,
                   detect: Callable, nominal_fps: float, expected_frames: int, duration_seconds: float,
-                  cancelled: Callable[[], bool], report: Callable[[dict], None], label: str) -> dict:
+                  cancelled: Callable[[], bool], report: Callable[[dict], None], label: str,
+                  masked: set[str] | None = None) -> dict:
     """Render one source. `detect(frame, timings)` returns faces with
     .embedding/.bbox; `report(fields)` persists progress. Returns the final
     status fields; raises nothing - the outcome is in the returned status."""
@@ -282,7 +284,9 @@ def render_source(*, source_path: Path, final_path: Path, settings: dict, names:
 
             yield_seconds += inference_priority.yield_to_interactive()
             faces = detect(frame, timings)
-            matches = index.match_batch(np.stack([f.embedding for f in faces]), threshold) if faces else []
+            embeddings = np.stack([f.embedding for f in faces]) if faces else []
+            matches = index.match_batch(embeddings, threshold) if faces else []
+            hide = publish_privacy.may_be(index, embeddings, masked or set(), threshold) if faces else []
             tracking.update_tracks(tracks, [(tuple(f.bbox), m.person_id, float(m.score)) for f, m in zip(faces, matches)], frame_no)
 
             draw_begin = time.perf_counter()
@@ -292,7 +296,15 @@ def render_source(*, source_path: Path, final_path: Path, settings: dict, names:
                 if person_id:
                     last_seen[person_id] = now
                     first_seen.setdefault(person_id, now)
+                if person_id in (masked or ()):
+                    overlay.blur(frame, track.bbox)
+                    last_seen.pop(person_id, None)
+                    first_seen.pop(person_id, None)
+                    person_id = None
                 boxes.append((track.bbox, person_id))
+            for face, maybe in zip(faces, hide):
+                if maybe:  # also covers the frames before a track has settled
+                    overlay.blur(frame, face.bbox)
             visible = sorted((p for p, seen in last_seen.items() if now - seen <= overlay.LINGER_SECONDS), key=lambda p: first_seen[p])
             rows = tuple((p, now - last_seen[p] < (tracking.TRACK_DRAW_GAP + 1) / fps, int(now - last_seen[p])) for p in visible)
             canvas = painter.compose(frame, boxes, rows, len(first_seen), now)

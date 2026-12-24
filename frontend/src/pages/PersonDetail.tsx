@@ -16,14 +16,14 @@ import CallAsEditor from "../components/CallAsEditor";
 import VoiceProfileEditor from "../components/VoiceProfileEditor";
 
 interface ConsentHistoryItem {
-  choice: "consented" | "declined";
+  choice: "consented" | "no_publish" | "declined";
   source: "kiosk" | "admin" | "registration";
   recorded_at: string;
 }
 
 interface ConsentData {
   person_id: string;
-  status: "consented" | "declined" | "pending";
+  status: "consented" | "no_publish" | "declined" | "pending";
   last_updated: string | null;
   source: string | null;
   history: ConsentHistoryItem[];
@@ -78,9 +78,9 @@ export default function PersonDetail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  async function setConsentChoice(choice: "consented" | "declined") {
+  async function setConsentChoice(choice: "consented" | "no_publish" | "declined") {
     if (!id || !data) return;
-    const label = choice === "consented" ? "CONSENTED" : "NOT CONSENTED";
+    const label = { consented: "CONSENTED", no_publish: "DO NOT PUBLISH", declined: "RECOGNITION OFF" }[choice];
     if (!confirm(`Set ${data.first_name}'s consent status to ${label}? This will be recorded as an admin override.`)) return;
     setSavingConsent(true);
     try {
@@ -230,15 +230,20 @@ export default function PersonDetail() {
                   Last updated {new Date(consent.last_updated).toLocaleString()}
                 </div>
               )}
+              {consent.status === "no_publish" && (
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 mt-3">
+                  Still recognized and counted. Their face is blurred in every delivered event photo.
+                </p>
+              )}
               {consent.status === "declined" && (
                 <p className="text-xs text-red-700 bg-red-50 border border-red-100 rounded-lg px-3 py-2 mt-3">
-                  This participant's face is masked in every delivered event photo.
+                  Staff turned recognition off for this participant. Their face is masked in every delivered event photo.
                 </p>
               )}
 
               <div className="mt-4 pt-4 border-t border-gray-100">
                 <div className="text-xs text-gray-500 mb-2">Admin override</div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     disabled={savingConsent}
                     onClick={() => setConsentChoice("consented")}
@@ -248,10 +253,17 @@ export default function PersonDetail() {
                   </button>
                   <button
                     disabled={savingConsent}
+                    onClick={() => setConsentChoice("no_publish")}
+                    className="px-4 py-2 rounded-lg text-sm font-medium border border-amber-200 text-amber-800 hover:bg-amber-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Set DO NOT PUBLISH
+                  </button>
+                  <button
+                    disabled={savingConsent}
                     onClick={() => setConsentChoice("declined")}
                     className="px-4 py-2 rounded-lg text-sm font-medium border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Set NOT CONSENTED
+                    Turn recognition off
                   </button>
                 </div>
                 <p className="text-xs text-gray-400 mt-2">

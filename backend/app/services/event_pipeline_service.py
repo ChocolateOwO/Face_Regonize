@@ -50,6 +50,7 @@ from sqlmodel import Session, select
 from app.database.db import engine as _default_engine
 from app.services import event_eta_service
 from app.services import storage_service
+from app.services import publish_privacy
 from app.services.event_pipeline_registry import registry as pipeline_registry
 from app.services.event_photo_detection_service import detect_event_faces
 from app.services.hardware_info_service import clamp, get_hardware_info
@@ -309,7 +310,9 @@ class EventPhotoPipeline:
                 matches = recognition_index.match_batch(embeddings, self.threshold)
 
                 with Session(self.engine) as session:
-                    for face, (person_id, _first, _full, _pid, score) in zip(faces, matches):
+                    unsure = publish_privacy.may_be(recognition_index, embeddings,
+                                                    publish_privacy.blurred_people(session), self.threshold)
+                    for face, (person_id, _first, _full, _pid, score), maybe in zip(faces, matches, unsure):
                         bbox_str = ",".join(f"{v:.1f}" for v in face.bbox)
                         if person_id:
                             item.matched_person_ids.add(person_id)
@@ -320,7 +323,7 @@ class EventPhotoPipeline:
                                 if person else None
                             )
                         else:
-                            consent = "no_match"
+                            consent = publish_privacy.UNSURE if maybe else "no_match"
                             folder_name = None
                         item.face_meta.append((person_id, float(score), bbox_str, consent, folder_name))
                 item.faces = faces
@@ -360,7 +363,7 @@ class EventPhotoPipeline:
                     continue
 
                 for person_id, _score, bbox_str, consent, _folder in item.face_meta:
-                    if person_id and consent == "declined":
+                    if publish_privacy.face_blurred(person_id, consent):
                         bbox = tuple(float(v) for v in bbox_str.split(","))
                         self._apply_privacy_mask(media_img, bbox, self.mask_config)
                         item.blurred_count += 1
@@ -474,7 +477,7 @@ class EventPhotoPipeline:
             original_path=item.original_rel or "",
             faces_total=len(item.faces),
             faces_matched=len(item.matched_person_ids),
-            faces_unknown=sum(1 for m in item.face_meta if m[3] == "no_match"),
+            faces_unknown=sum(1 for m in item.face_meta if not m[0]),
             classification=item.classification,
             media_path=f"{batch_storage_dir}/MEDIA/{item.filename}",
         )
@@ -488,7 +491,7 @@ class EventPhotoPipeline:
         face_rows = [
             PhotoBatchFace(
                 photo_id=photo.id, person_id=person_id, confidence=score, bbox=bbox_str,
-                consent_status_at_processing=consent, blurred=bool(person_id and consent == "declined"),
+                consent_status_at_processing=consent, blurred=publish_privacy.face_blurred(person_id, consent),
             )
             for person_id, score, bbox_str, consent, _folder in item.face_meta
         ]

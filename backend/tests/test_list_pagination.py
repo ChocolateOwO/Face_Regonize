@@ -106,7 +106,7 @@ class PdpaTests(ListCase):
 
     def test_counts_cover_everyone_and_use_the_latest_answer(self):
         out = pdpa.list_status(page=1, page_size=20, session=self.session(), user=USER)
-        self.assertEqual(out["counts"], {"all": 25, "consented": 3, "declined": 4, "pending": 18})
+        self.assertEqual(out["counts"], {"all": 25, "consented": 3, "no_publish": 0, "declined": 4, "pending": 18})
 
     def test_status_filter_and_search_apply_before_paging(self):
         s = self.session()

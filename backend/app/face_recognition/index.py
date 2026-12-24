@@ -114,6 +114,15 @@ class RecognitionIndex:
                 for i in range(len(self._ids))
             ]
 
+    def near(self, embeddings: np.ndarray, ids: set[str], floor: float) -> list[bool]:
+        """Per face: does it score at least `floor` against any of `ids`?"""
+        with self._lock:
+            all_ids, matrix = self._ids, self._matrix
+        rows = [i for i, person_id in enumerate(all_ids) if person_id in ids]
+        if not rows:
+            return [False] * len(embeddings)
+        return [bool(best >= floor) for best in (embeddings @ matrix[rows].T).max(axis=1)]
+
     def match_batch(self, embeddings: np.ndarray, threshold: float) -> list[MatchResult]:
         """embeddings: (K, 512) L2-normalized rows, one per detected face.
         Returns one MatchResult per row — person_id is None when the best

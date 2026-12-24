@@ -39,6 +39,8 @@ ALLOWLIST = {
     ("GET", "/api/node/{node_id}/present"),
     ("GET", "/api/zones/names"),
     ("GET", "/api/zones/present"),
+    ("GET", "/api/zones/players"),
+    ("POST", "/api/zones/plays"),  # games: who is playing
     ("GET", "/api/settings"),
 }
 # Operational writes a non-admin STATION account must still perform (kiosk

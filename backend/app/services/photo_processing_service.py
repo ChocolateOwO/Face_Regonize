@@ -58,6 +58,7 @@ from app.models.models import (
     PhotoBatchPhoto,
 )
 from app.services import storage_service
+from app.services import publish_privacy
 from app.services import settings_cache
 from app.services import retention_policy
 from app.services import event_eta_service
@@ -1295,15 +1296,17 @@ def _process_accepted_photo(session, batch, photo, img, file_bytes, logo_config,
     embeddings = np.stack([face.embedding for face in faces])
     matches = recognition_index.match_batch(embeddings, threshold)
 
-    # STEP 1 — compute. Nothing in this step touches the database.
+    unsure = publish_privacy.may_be(recognition_index, embeddings, publish_privacy.blurred_people(session), threshold)
+
+    # STEP 1 — compute. Nothing in this step writes to the database.
     matched_person_ids: set[str] = set()
     face_rows: list[PhotoBatchFace] = []
-    for face, (person_id, _first, _full, _pid, score) in zip(faces, matches):
+    for face, (person_id, _first, _full, _pid, score), maybe in zip(faces, matches, unsure):
         if person_id:
             matched_person_ids.add(person_id)
             consent = _consent_status(session, person_id)
         else:
-            consent = "no_match"
+            consent = publish_privacy.UNSURE if maybe else "no_match"
         face_rows.append(
             PhotoBatchFace(
                 photo_id="",  # set in _replace_face_rows, inside the finalize commit
@@ -1313,7 +1316,7 @@ def _process_accepted_photo(session, batch, photo, img, file_bytes, logo_config,
                 consent_status_at_processing=consent,
             )
         )
-    faces_unknown = sum(1 for r in face_rows if r.consent_status_at_processing == "no_match")
+    faces_unknown = sum(1 for r in face_rows if not r.person_id)
     # Phase F1 — evaluation candidates (never trusted, never used to match),
     # computed here with no DB write and saved in the finalize commit below.
     candidates = identity_candidate_service.build_candidates(
@@ -1332,7 +1335,7 @@ def _process_accepted_photo(session, batch, photo, img, file_bytes, logo_config,
     media_img = img.copy()
     blurred_count = 0
     for row in face_rows:
-        if row.person_id and row.consent_status_at_processing == "declined":
+        if publish_privacy.face_blurred(row.person_id, row.consent_status_at_processing):
             bbox = tuple(float(v) for v in row.bbox.split(","))
             _apply_privacy_mask(media_img, bbox, mask_config)
             row.blurred = True

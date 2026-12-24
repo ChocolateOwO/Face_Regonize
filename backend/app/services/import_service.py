@@ -31,7 +31,7 @@ from app.face_recognition.engine import detect_faces
 from app.face_recognition.enrollment import EnrollmentFaceError, select_primary_enrollment_face
 from app.face_recognition.index import recognition_index
 from app.models.models import ConsentRecord, ImportJob, ImportRow, Person
-from app.services import consent_apply_service, person_tags, storage_service, visitor_service
+from app.services import consent_apply_service, person_tags, publish_privacy, storage_service, visitor_service
 from app.services.google_drive_service import GoogleDriveError, download_public_file, is_google_drive_url
 from app.services.index_sync import IndexResyncFailed, apply_index_change
 
@@ -76,6 +76,16 @@ _CONSENT_NO = {
     "no consent", "decline", "declined", "disagree", "disagreed", "reject",
     "rejected", "deny", "denied", "not allowed", "disallow", "refuse", "refused",
     "no", "n", "false", "0",
+}
+
+# Only words that plainly refuse recognition itself turn it off for that person.
+_CONSENT_NO_RECOGNITION = {
+    "ไม่ให้จำหน้า", "ไม่ยินยอมให้จำใบหน้า", "do not recognize", "do not recognise", "no recognition",
+}
+
+_CONSENT_NO_PUBLISH = {
+    "ไม่ให้เผยแพร่", "ไม่ยินยอมให้เผยแพร่", "จำหน้าได้แต่ไม่ให้เผยแพร่",
+    "do not publish", "no publish", "no publishing", "no_publish",
 }
 
 # Returned by parse_consent_value() when the cell HAD content but none of the
@@ -123,7 +133,7 @@ def detect_consent_column(df: pd.DataFrame) -> str | None:
 
 
 def parse_consent_value(value) -> str | None:
-    """Map one consent cell to "consented" / "declined" / CONSENT_UNKNOWN / None.
+    """Map one consent cell to "consented" / "no_publish" / "declined" / CONSENT_UNKNOWN / None.
 
     Three outcomes that must not be confused with each other:
 
@@ -134,7 +144,8 @@ def parse_consent_value(value) -> str | None:
                        so, because this is a form that needs fixing rather than
                        a person who did not reply.
       consented        an explicit yes.
-      declined         an explicit no.
+      no_publish       an explicit no (the one question is about publishing).
+      declined         words that refuse recognition itself.
 
     Matching is exact on the normalised value, never a substring - see the
     tables above for why.
@@ -145,8 +156,11 @@ def parse_consent_value(value) -> str | None:
     key = _normalize(raw)
     if not key:
         return CONSENT_UNKNOWN      # punctuation only, e.g. "-" or "N/A"
-    if key in _CONSENT_NO:          # refusal checked first, as a safety habit
+    if key in {_normalize(v) for v in _CONSENT_NO_RECOGNITION}:
         return "declined"
+    # The form asks one question, "may we publish your photo": every plain "no" answers that.
+    if key in _CONSENT_NO or key in {_normalize(v) for v in _CONSENT_NO_PUBLISH}:
+        return "no_publish"
     if key in _CONSENT_YES:
         return "consented"
     return CONSENT_UNKNOWN
@@ -708,7 +722,7 @@ def _record_registration_consent(session: Session, person_id: str, consent: str 
     admin pressing Sync after the form changed is an explicit act, and the new
     form answer is newer information than the sync that came before it.
     """
-    if consent not in ("consented", "declined"):
+    if consent not in publish_privacy.CHOICES:
         return "no_answer"
 
     # An admin decision that is currently in force outranks the form entirely.

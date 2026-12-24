@@ -102,7 +102,7 @@ function setKioskModeOverride(mode: KioskMode | null): void {
     /* storage disabled - fall back to the app-wide setting */
   }
 }
-type ConsentChoice = "consent" | "decline";
+type ConsentChoice = "consented" | "no_publish" | "declined";
 interface PersonResult {
   person_id: string;
   name: string;
@@ -166,7 +166,7 @@ export default function Recognition() {
   const recentlyFlashedRef = useRef<Map<string, number>>(new Map());
   const streamRef = useRef<MediaStream | null>(null);
   const activeRef = useRef(false); // true while the scan loop should keep running
-  const consentRef = useRef<ConsentChoice | null>(null); // session-scoped only — no backend field for this
+  const consentRef = useRef<ConsentChoice | null>(null); // this session's answer, recorded once the person is known
   const resultTimeoutRef = useRef<number | null>(null);
 
   const [kioskState, setKioskState] = useState<KioskState>("idle");
@@ -243,7 +243,7 @@ export default function Recognition() {
   }
 
   async function selectConsent(choice: ConsentChoice) {
-    consentRef.current = choice; // recorded for this session only — both choices proceed to scanning
+    consentRef.current = choice; // every choice proceeds to scanning
     await startScanning();
   }
 
@@ -392,7 +392,7 @@ export default function Recognition() {
     if (!consentRef.current || personIds.length === 0) return;
     apiPostJson("/api/pdpa/record", {
       person_ids: personIds,
-      choice: consentRef.current === "consent" ? "consented" : "declined",
+      choice: consentRef.current,
     }).catch(() => {});
   }
 
@@ -642,25 +642,32 @@ export default function Recognition() {
         </>
       )}
 
-      {/* CONSENT — still camera off. Either choice proceeds to scanning; the
-          choice is only recorded for this session (consentRef). */}
+      {/* CONSENT — still camera off. One question about publishing; either answer
+          proceeds to scanning. Face recognition is a notice, not a question. */}
       {kioskState === "consent" && (
-        <div className="absolute inset-0 bg-black flex flex-col items-center justify-center gap-10 px-8 complete-backdrop">
+        <div className="absolute inset-0 bg-black flex flex-col items-center justify-center gap-8 px-6 py-8 overflow-y-auto complete-backdrop">
           <div className="text-white text-2xl sm:text-3xl font-semibold text-center max-w-2xl">
-            Do you consent to the use of your personal/face data for this event?
+            May photos showing your face be published?
+            <div className="mt-3 text-lg sm:text-xl font-normal text-white/80">
+              ให้เผยแพร่รูปที่เห็นหน้าคุณได้ไหม
+            </div>
+          </div>
+          <div className="text-white/60 text-sm text-center max-w-xl">
+            No: you are still counted, but your face is blurred. ไม่: ยังนับยอด แต่เบลอหน้า
+            <div className="mt-3">This event uses face recognition. งานนี้ใช้ระบบจำใบหน้า</div>
           </div>
           <div className="flex flex-wrap justify-center gap-4">
             <button
-              onClick={() => selectConsent("consent")}
+              onClick={() => selectConsent("consented")}
               className="px-10 py-5 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xl font-bold shadow-xl"
             >
-              CONSENT
+              YES · ได้
             </button>
             <button
-              onClick={() => selectConsent("decline")}
+              onClick={() => selectConsent("no_publish")}
               className="px-10 py-5 rounded-xl bg-gray-700 hover:bg-gray-600 text-white text-xl font-bold shadow-xl"
             >
-              DO NOT CONSENT
+              NO · ไม่ได้
             </button>
           </div>
         </div>

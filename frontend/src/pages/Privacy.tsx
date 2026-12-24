@@ -146,19 +146,21 @@ export default function Privacy() {
 
           <Section title="4. Consent and image use (PDPA)">
             <p>
-              Participants are asked whether they consent to the use of their personal and facial data for the event.
-              Each decision is recorded with the time it was made and whether it was made by the participant or by an
-              administrator. Earlier decisions are never overwritten, so a complete consent history is retained.
+              This event uses face recognition. Participants are told this when they register and are asked one
+              question: whether photographs showing their face may be published. The answer is recorded with the time
+              it was made and whether it was made by the participant or by an administrator. Earlier answers are never
+              overwritten, so a complete consent history is retained.
             </p>
             <p>
-              When event photographs are processed, a separate media copy of each photograph is produced. In that copy,
-              the face of any person who has not consented is blurred, as is any face that cannot be identified. Faces
-              of people who have consented remain visible. The original photograph is never altered.
+              A participant who does not allow publishing is still recognized and counted, and their face is blurred
+              in published copies. An administrator can also turn recognition off for one person: that person gets no
+              visit history and no new face pictures, and the system compares faces with their registered photograph
+              only to blur them. A face that may belong to either group is blurred too. The original photograph is
+              never altered.
             </p>
             <p>
-              Consent is applied at the moment a set of photographs is processed. If a participant changes their
-              decision afterwards, previously produced media copies are not altered retrospectively; the new decision
-              applies to photographs processed after that point.
+              When a participant changes their decision, the published copies held by the application are produced
+              again from the originals. Copies already downloaded or sent to Google Drive are not changed.
             </p>
           </Section>
 

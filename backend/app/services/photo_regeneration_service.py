@@ -36,6 +36,7 @@ import cv2
 import numpy as np
 from sqlmodel import Session
 
+from app.services import publish_privacy
 from app.models.models import Person, PhotoBatch, PhotoBatchFace, PhotoBatchPhoto
 
 logger = logging.getLogger(__name__)
@@ -60,7 +61,7 @@ def privacy_requires_mask(face: PhotoBatchFace) -> bool:
     the live PDPA record, so two regenerations of the same photo can never
     render different privacy outcomes just because time passed.
     """
-    return bool(face.person_id) and face.consent_status_at_processing == "declined"
+    return publish_privacy.face_blurred(face.person_id, face.consent_status_at_processing)
 
 
 def face_is_masked(face: PhotoBatchFace) -> bool:

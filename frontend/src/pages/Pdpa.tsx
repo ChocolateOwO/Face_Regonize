@@ -8,13 +8,13 @@ interface StatusRow {
   participant_id: string;
   first_name: string;
   last_name: string;
-  status: "consented" | "declined" | "pending";
+  status: "consented" | "no_publish" | "declined" | "pending";
   last_updated: string | null;
   // "registration" | "kiosk" | "admin", or null when nobody has answered yet.
   source: string | null;
 }
 
-type Filter = "all" | "consented" | "declined" | "pending";
+type Filter = "all" | "consented" | "no_publish" | "declined" | "pending";
 
 interface StatusPage {
   items: StatusRow[];
@@ -39,11 +39,12 @@ export default function Pdpa() {
 
   useEffect(() => setPage(1), [filter, query]);
 
-  const counts = data?.counts ?? { all: 0, consented: 0, declined: 0, pending: 0 };
+  const counts = data?.counts ?? { all: 0, consented: 0, no_publish: 0, declined: 0, pending: 0 };
   const tabs: { key: Filter; label: string; tone: string; count: number }[] = [
     { key: "all", label: "All", tone: "text-gray-700", count: counts.all },
     { key: "consented", label: "Consented", tone: "text-green-700", count: counts.consented },
-    { key: "declined", label: "Not consented", tone: "text-red-700", count: counts.declined },
+    { key: "no_publish", label: "Do not publish", tone: "text-amber-700", count: counts.no_publish },
+    { key: "declined", label: "Recognition off", tone: "text-red-700", count: counts.declined },
     { key: "pending", label: "Pending", tone: "text-gray-500", count: counts.pending },
   ];
 

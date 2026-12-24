@@ -100,10 +100,11 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
  *  Shared rather than redefined per page: the PDPA overview and the
  *  participant page must never disagree about what "declined" looks like,
  *  because that badge is the visible face of whether someone's photos get
- *  masked. "NOT CONSENTED" (not "DECLINED") is the wording the product uses. */
+ *  masked. "declined" is the staff switch that turns recognition off for one person. */
 export function ConsentBadge({ status }: { status: string }) {
   if (status === "consented") return <Badge tone="good">CONSENTED</Badge>;
-  if (status === "declined") return <Badge tone="bad">NOT CONSENTED</Badge>;
+  if (status === "no_publish") return <Badge tone="warn">DO NOT PUBLISH</Badge>;
+  if (status === "declined") return <Badge tone="bad">RECOGNITION OFF</Badge>;
   return <Badge tone="default">PENDING</Badge>;
 }
 

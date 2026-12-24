@@ -83,6 +83,8 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `014_person_title_language.py` - Optional per-person title and spoken language for voice clients.
 - `015_person_tags.py` - Person tags for clients such as the robot hub (F1).
 - `016_import_tags.py` - Tags column in Sheet/Excel imports (robot hub F2).
+- `017_visit_face_size.py` - Biggest face seen during a visit.
+- `018_old_no_means_no_publish.py` - An earlier plain "no" counts as "do not publish".
 - `__init__.py` - Versioned schema migrations.
 - `runner.py` - Applies pending migration scripts, exactly once each.
 
@@ -154,6 +156,8 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `video_render_tracking.py` - Face tracks for the tagged-video render: which detection in this frame is  [Track]
 - `video_scheduler.py` - Persistent, bounded video-source scheduler. No Event/Drive destination writes.  [WorkerSettings]
 - `consent_apply_service.py` - A changed consent answer renders published photos again from originals.  [apply]
+- `point_service.py` - Activity points: the player picker, start/end signals, passed/interested/played counts.
+- `publish_privacy.py` - Whose face is blurred in anything published or broadcast.
 - `visitor_service.py` - Codenames for every face the live cameras see: a few best pictures each,
 - `zone_service.py` - What each CCTV camera is for: its place in the event, who passed it, and
 
@@ -243,6 +247,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_video_scheduler_idle.py` - Idle video-scheduler cost (Mice Hub request 18) and the summary cache that  [CountingJson, IdleSchedulerTests]
 - `test_visitor_identify.py` - POST /api/visitors/identify — what games and photobooths call.  [IdentifyTest]
 - `test_consent_apply.py` - Published photos follow a changed consent answer both ways.  [ConsentApplyTest]
+- `test_points.py` - Activity points and the one consent question.  [PointTest]
 - `test_visitors.py` - Codename tracking: visits, learning, linking, consent, rewards, deletion.  [VisitorTest]
 - `test_workflow_v2_lifecycle.py` - Phase M2 — local_status/drive_status lifecycle and delete_at timing for  [LifecycleTestCase, LocalStatusTransitionTests, DeleteAtSetOnceTests]
 - `test_workflow_version_flag.py` - Phase B — workflow_version is decided ONCE, at batch creation, from the  [WorkflowVersionFlagTests]
@@ -284,6 +289,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `LanguageComboBox.tsx` - (no header line - add one)
 - `Layout.tsx` - (no header line - add one)
 - `PhotoBatchDownload.tsx` - (no header line - add one)
+- `PointCounts.tsx` - Visitors page section: per-point counts and point settings.
 - `ProtectedRoute.tsx` - (no header line - add one)
 - `ScanSettingsFields.tsx` - (no header line - add one)
 - `UpdatePanel.tsx` - (no header line - add one)

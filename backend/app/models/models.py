@@ -194,7 +194,7 @@ class ConsentRecord(SQLModel, table=True):
 
     id: str = Field(default_factory=new_id, primary_key=True)
     person_id: str = Field(foreign_key="person.id", index=True)
-    choice: str  # "consented" | "declined"
+    choice: str  # "consented" | "no_publish" | "declined" (= do not recognize)
     source: str = Field(default="kiosk")  # "kiosk" | "admin" | "registration"
     recorded_at: datetime = Field(default_factory=datetime.now)
 
@@ -557,6 +557,20 @@ class VisitorVisit(SQLModel, table=True):
     started_at: datetime = Field(default_factory=datetime.now)
     last_seen_at: datetime = Field(default_factory=datetime.now)
     last_snapshot_at: datetime = Field(default_factory=datetime.now)
+    max_face_px: int = 0
+
+
+class PointPlay(SQLModel, table=True):
+    """One round somebody really played at a point, as told by the game or staff."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    play_id: str = Field(index=True)  # one per player; the same round shares it
+    zone: str = Field(index=True)
+    app: str = ""
+    visitor_id: str | None = Field(default=None, index=True)
+    guessed: bool = False  # the system picked, nobody tapped
+    started_at: datetime = Field(default_factory=datetime.now, index=True)
+    ended_at: datetime | None = None
 
 
 class ZonePass(SQLModel, table=True):

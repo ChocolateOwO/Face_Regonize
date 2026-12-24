@@ -1,7 +1,7 @@
 """Set up what each CCTV camera is for, and read who passed where."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from urllib.error import HTTPError
 
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -10,7 +10,7 @@ from sqlmodel import Session
 from app.auth.deps import get_api_client, get_current_user, require_admin
 from app.database.db import get_session
 from app.models.models import User
-from app.services import hub_devices, zone_service
+from app.services import hub_devices, point_service, zone_service
 
 router = APIRouter(prefix="/api/zones", tags=["zones"])
 
@@ -86,6 +86,45 @@ def test_greeting(body: dict = Body(...), user: User = Depends(require_admin)):
     except Exception as exc:  # noqa: BLE001 - say why to the person setting it up
         return {"ok": False, "detail": str(exc)[:200]}
     return {"ok": True, "detail": "sent to this computer's speaker"}
+
+
+@router.get("/players")
+def read_players(zone: str, seconds: int = 10, session: Session = Depends(get_session),
+                 user: User = Depends(get_api_client)):
+    """Faces in front of a point, to choose who is playing."""
+    return point_service.players(session, zone, seconds)
+
+
+@router.post("/plays")
+def write_play(body: dict = Body(...), session: Session = Depends(get_session),
+               user: User = Depends(get_api_client)):
+    players = body.get("players") or []
+    if not isinstance(players, list) or not all(isinstance(p, str) for p in players):
+        raise HTTPException(400, "players is a list of ids")
+    text = lambda key: str(body.get(key) or "")
+    try:
+        point_service.record_play(session, text("zone"), text("app"), text("play_id"), text("event"),
+                                  players, body.get("guessed") is True)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
+@router.get("/counts")
+def read_point_counts(since: date | None = None, until: date | None = None,
+                      session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    today = date.today()
+    return point_service.counts(session, since or today, until or today)
+
+
+@router.put("/points")
+def write_point(body: dict = Body(...), session: Session = Depends(get_session),
+                user: User = Depends(require_admin)):
+    changes = dict(body)
+    try:
+        return point_service.save_setup(session, changes.pop("zone", ""), changes)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.get("/passes")

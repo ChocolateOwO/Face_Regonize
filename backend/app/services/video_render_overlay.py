@@ -144,6 +144,21 @@ def even(value: int) -> int:
     return value + (value & 1)
 
 
+def blur(frame: np.ndarray, bbox) -> None:
+    """Make one face unreadable, in place, with a margin around the box."""
+    x1, y1, x2, y2 = (float(v) for v in bbox)
+    mx, my = (x2 - x1) * 0.2, (y2 - y1) * 0.2
+    left, top = max(0, int(x1 - mx)), max(0, int(y1 - my))
+    part = frame[top:max(0, int(y2 + my)), left:max(0, int(x2 + mx))]
+    if part.size:
+        cells = 8  # few enough blocks that nobody can be told apart
+        h, w = part.shape[:2]
+        ys, xs = np.arange(h) * cells // h, np.arange(w) * cells // w
+        small = np.array([[part[ys == j][:, xs == i].mean(axis=(0, 1)) if (ys == j).any() and (xs == i).any() else part[0, 0]
+                           for i in range(cells)] for j in range(cells)])
+        part[...] = small[ys][:, xs]
+
+
 def output_size(width: int, height: int) -> tuple[int, int]:
     """Frame + panel, rounded up to even numbers (yuv420p needs both even)."""
     return even(width + PANEL_W), even(height)

@@ -41,6 +41,7 @@ class VisitorTest(unittest.TestCase):
         self.addCleanup(self.s.close)
         vs._pending.clear()
         vs._tracks.clear()
+        vs._live.clear()
         vs.save_settings(self.s, {"enabled": True, "new_frames": 1})
 
     def see(self, emb, at=0, person_id=None, camera="cam1", px=200.0, **more):
