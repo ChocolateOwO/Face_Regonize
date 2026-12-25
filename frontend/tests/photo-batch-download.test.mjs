@@ -5,9 +5,14 @@ import test from 'node:test';
 import ts from 'typescript';
 
 const source = readFileSync(new URL('../src/components/PhotoBatchDownload.tsx', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, { compilerOptions: {
+const compile = text => ts.transpileModule(text, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
+const compiled = compile(source);
+// The real selection helpers, so the query and the "nothing selected" rule stay checked.
+const selectionPanel = {};
+new Function('require', 'exports', compile(readFileSync(new URL('../src/components/ExportSelectionPanel.tsx', import.meta.url), 'utf8')))(
+  () => ({}), selectionPanel);
 
 function setup({ status = 'syncing_drive', ready = true, stopping = false, failWrite = false, cancel = false, unauthorized = false } = {}) {
   const calls = [];
@@ -46,6 +51,7 @@ function setup({ status = 'syncing_drive', ready = true, stopping = false, failW
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (name === '../api/client') return { API_BASE: '', ApiError };
     if (name === './ui') return { Button: 'Button' };
+    if (name === './ExportSelectionPanel') return selectionPanel;
     throw Error(name);
   }, exports);
   const element = exports.default({ id: 'a'.repeat(32), ready, status, stopping });

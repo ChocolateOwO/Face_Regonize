@@ -138,14 +138,14 @@ test("Tap mode preserves consent, camera constraints and existing matched check-
   const app=setup({mode:"tap"});await app.flush();
   try{
     app.button("TAP TO SCAN").props.onClick();await app.flush();
-    app.button("DO NOT CONSENT").props.onClick();await app.flush();
+    app.button("NO · ไม่ได้").props.onClick();await app.flush();
     assert.equal(app.cameraCalls.length,1);assert.equal(app.validations.length,0);
     assert.deepEqual(app.cameraCalls[0].video,{deviceId:{exact:"chosen"}});
     app.requests[0].resolve({processing_duration_ms:0,results:[{status:"matched",person_id:"fake-person",first_name:"Synthetic",checkin_status:"already_checked_in"}]});
     await app.flush();
     assert.match(app.text(),/YOU ALREADY CHECKED IN/);assert.match(app.text(),/SYNTHETIC/);
     assert.equal(app.posts.at(-1).path,"/api/pdpa/record");
-    assert.equal(app.posts.at(-1).body.choice,"declined");
+    assert.equal(app.posts.at(-1).body.choice,"no_publish");
     assert.equal(app.tracks.length,1);
   }finally{await app.cleanup();}
 });
