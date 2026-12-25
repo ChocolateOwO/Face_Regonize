@@ -94,6 +94,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 - `__init__.py` - Business logic used by the API routers and background jobs.
 - `batch_edit_lock.py` - Phase D1 — arbitration between a geometry edit and the things that READ a
+- `consent_mask.py` - Who has declined consent, and how an answer hides them from other programs.
 - `drive_destination_service.py` - Manual Google Drive destination — an admin pastes an existing Drive folder  [DriveDestinationError, PickerGrantRequired, _UploadFile]
 - `drive_video_batch.py` - Drive batch records for Local Video Experiment, never Event/Legacy Drive.
 - `drive_video_source.py` - Link-only video input under drive.readonly. Never mutates remote files.  [DriveVideoError, GrantRequired, DownloadCancelled]
@@ -199,7 +200,9 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_list_pagination.py` - Step 10 — I1 People / I2 PDPA / I3 Attendees pagination.  [ListCase, PeopleTests, AttendeeTests, PdpaTests]
 - `test_local_upload_source.py` - Phase A2 — Local-upload PhotoSource.  [SanitizeBasenameTests, DedupeBasenameTests, LocalUploadPhotoSourceTests, LocalBatchLifecycleTestCase, LocalBatchCompletenessTests, CreateLocalBatchTests]
 - `test_local_video_experiment.py` - Synthetic sequential videos + fake detector/identities. No Drive/real data.  [VideoCase]
+- `test_login_limit.py` - Sign-in attempt limit: blocks repeated guesses, per address and username.  [LoginLimitTests]
 - `test_look_api.py` - Workstream 2 — POST /api/look: stateless recognition for robot-hub frames.  [LookCase, ResponseTests, ErrorTests, OpenApiTests, EngineLockTimeoutTests, BodyLimitMiddlewareTests]
+- `test_machine_consent.py` - A machine account is never told about a participant who declined consent; people still are.  [MachineConsentTests]
 - `test_machine_role.py` - Phase 3 — machine account (robot): deny by default, explicit allowlist.  [RouteTableTests, MachineCase, DependencyTests, AllowlistBehaviourTests, WebSocketAuthTests, ScriptTests]
 - `test_mask_style_options.py` - Phase D2 — privacy mask styles: built-in emoji, validated custom PNG, and  [BuiltinEmojiTests, UploadValidationTests, CompositingTests, RenderTests, CreateBatchTests, ApiWiringTests]
 - `test_migration_004.py` - Phase 0 — migration 004 (workflow-axis columns), restored verbatim from  [Migration004ColumnsAndBackfillTests, Migration004RunnerIntegrationTests]

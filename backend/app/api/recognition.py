@@ -11,6 +11,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from sqlmodel import Session, select
 
 from app.auth.deps import get_api_client, is_machine
+from app.services.consent_mask import declined_ids
 from app.database.db import engine, get_session
 from app.face_recognition.engine import bbox_to_str, detect_faces, get_active_provider, resize_for_detection, MODEL_NAME
 from app.face_recognition.index import recognition_index
@@ -354,8 +355,21 @@ def recognize(
         raise HTTPException(403, "Machine accounts may only call this with persist=false.")
     file_bytes = photo.file.read()
     filename = photo.filename or "upload.jpg"
-    return run_recognition(
+    response = run_recognition(
         file_bytes, filename,
         background_tasks=background_tasks, session=session,
         user_id=user.id, activity_id=activity_id, debug=debug, persist=persist,
     )
+    if is_machine(user):
+        _withhold_declined(session, response)
+    return response
+
+
+def _withhold_declined(session: Session, response: dict) -> None:
+    """Turn every face of a participant who declined into an unknown face."""
+    declined = declined_ids(session, (r.get("person_id") for r in response["results"]))
+    for i, r in enumerate(response["results"]):
+        if r.get("person_id") in declined:
+            response["results"][i] = {"bbox": r["bbox"], "confidence": 0.0, "status": "unknown"}
+            response["faces_matched"] -= 1
+            response["faces_unknown"] += 1

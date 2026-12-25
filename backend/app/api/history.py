@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
-from app.auth.deps import get_api_client, get_current_user
+from app.auth.deps import get_api_client, get_current_user, is_machine
+from app.services.consent_mask import declined_ids
 from app.database.db import get_session
 from app.models.models import FaceDetection, Person, Upload, User
 from app.services.local_time import aware, to_stored
@@ -56,7 +57,14 @@ def recognition_history(
         .outerjoin(Person, FaceDetection.person_id == Person.id)
         .outerjoin(Upload, FaceDetection.upload_id == Upload.id)
     )
-    if status:
+    # Another program (machine account) is never told about a participant who
+    # declined: their rows read, filter and count as unknown.
+    declined = declined_ids(session) if is_machine(user) else set()
+    if declined and (q or person_id or (status and status != "unknown")):
+        stmt = stmt.where(or_(FaceDetection.person_id.is_(None), FaceDetection.person_id.not_in(declined)))
+    if declined and status == "unknown":
+        stmt = stmt.where(or_(FaceDetection.status == status, FaceDetection.person_id.in_(declined)))
+    elif status:
         stmt = stmt.where(FaceDetection.status == status)
     if person_id:
         stmt = stmt.where(FaceDetection.person_id == person_id)
@@ -103,6 +111,9 @@ def recognition_history(
             "call_as": person.call_as if person else None,
             "tags": list(person.tags or []) if person else [],
         })
+        if d.person_id in declined:
+            out[-1].update(person_id=None, name=None, participant_id=None, confidence=None,
+                           status="unknown", call_as=None, tags=[])
     response = {"items": out, "total": total, "page": page, "page_size": page_size, "latest_seq": latest_seq}
     if after_seq is not None:
         response["page"] = 1

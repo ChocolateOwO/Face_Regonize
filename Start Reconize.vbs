@@ -23,7 +23,7 @@ End Function
 backendWasUp = IsUp("http://127.0.0.1:8000/api/health")
 If Not backendWasUp Then
     shell.CurrentDirectory = scriptDir & "\backend"
-    shell.Run "cmd /c "".venv\Scripts\python.exe -m uvicorn app.main:app --port 8000""", 0, False
+    shell.Run "cmd /c "".venv\Scripts\python.exe -m uvicorn app.main:app --no-proxy-headers --port 8000""", 0, False
 End If
 
 frontendWasUp = IsUp("http://localhost:5173/")

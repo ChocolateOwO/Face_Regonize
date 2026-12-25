@@ -43,6 +43,7 @@ from app.database.db import engine as db_engine
 from app.face_recognition import engine
 from app.face_recognition.index import recognition_index
 from app.services import live_scheduler, settings_cache, storage_service
+from app.services.consent_mask import declined_ids
 from app.services.person_address import address_for
 
 logger = logging.getLogger(__name__)
@@ -191,6 +192,18 @@ def _addresses(matches_lists) -> dict:
         return address_for(session, matched_ids)
 
 
+def _withhold_declined(matches_by: dict) -> dict:
+    """A participant whose latest consent choice is "declined" is answered as an
+    unknown face: no name, id or similarity leaves this route."""
+    ids = {m[0] for matches in matches_by.values() for m in matches if m[0]}
+    if not ids:
+        return matches_by
+    with Session(db_engine) as session:
+        declined = declined_ids(session, ids)
+    return {key: [(None, None, None, None, 0.0) if m[0] in declined else m for m in matches]
+            for key, matches in matches_by.items()}
+
+
 def look(data: bytes, source: str | None = None, user_id: str | None = None) -> dict:
     started = time.perf_counter()
     w, h = _check_jpeg(data)
@@ -228,6 +241,7 @@ def look(data: bytes, source: str | None = None, user_id: str | None = None) -> 
     finally:
         _release()
 
+    matches = _withhold_declined({0: matches})[0]
     faces_out = _faces_out(faces, matches, _addresses([matches]), scale, w, h)
     took_ms = round((time.perf_counter() - started) * 1000, 1)
     live_scheduler.look_stats.ok(wait_ms, took_ms)
@@ -321,6 +335,7 @@ def look_batch(items: list[tuple[bytes, str | None]], user_id: str | None = None
         for _ in admitted:
             _release()
 
+    matches_by = _withhold_declined(matches_by)
     addresses = _addresses(matches_by.values())
     took_ms = round((time.perf_counter() - started) * 1000, 1)
     for i, faces in zip(order, faces_lists):

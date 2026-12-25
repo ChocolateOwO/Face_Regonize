@@ -4,7 +4,7 @@
 
 - ระบบลงทะเบียนผู้ร่วมงานและจดจำใบหน้าบน Windows ใช้ React ใน `frontend/` กับ FastAPI ใน `backend/` และใช้ InsightFace (buffalo_l) บน GPU หรือ CPU
 - ติดตั้งด้วย `powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1` (ใส่ `-Mode cpu` ถ้าไม่มี NVIDIA) ต้องใช้ Python 3.13 กับ Node 24 LTS รายละเอียดอยู่ใน README หัวข้อ Installation (fresh PC)
-- เปิดด้วย `start.bat` ระบบจะรัน backend ที่ `http://127.0.0.1:8000` และหน้าเว็บที่ **`http://localhost:5173`** ถ้าจะรันเอง backend ใช้ `.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000` ใน `backend/` ส่วน frontend ใช้ `npm run dev` ใน `frontend/`
+- เปิดด้วย `start.bat` ระบบจะรัน backend ที่ `http://127.0.0.1:8000` และหน้าเว็บที่ **`http://localhost:5173`** ถ้าจะรันเอง backend ใช้ `.venv\Scripts\python.exe -m uvicorn app.main:app --no-proxy-headers --host 127.0.0.1 --port 8000` ใน `backend/` ส่วน frontend ใช้ `npm run dev` ใน `frontend/`
 - ล็อกอินชื่อ `admin` ถ้าจะเปลี่ยนรหัส ให้รัน `.venv\Scripts\python.exe scripts\set_admin_password.py` ใน `backend/`
 
 ## ข้อมูลในเครื่อง

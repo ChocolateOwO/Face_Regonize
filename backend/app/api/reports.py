@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from app.auth.deps import get_api_client, get_current_user
+from app.auth.deps import get_api_client, get_current_user, is_machine
+from app.services.consent_mask import declined_ids
 from app.database.db import get_session
 from app.models.models import Activity, Attendance, FaceDetection, Person, Upload, User
 from app.services.local_time import aware
@@ -33,6 +34,7 @@ def dashboard(session: Session = Depends(get_session), user: User = Depends(get_
         .order_by(FaceDetection.detected_at.desc())
         .limit(10)
     ).all()
+    declined = declined_ids(session, (d.person_id for d, _p, _u in recent)) if is_machine(user) else set()
     recent_out = []
     for d, person, upload in recent:
         recent_out.append({
@@ -47,6 +49,9 @@ def dashboard(session: Session = Depends(get_session), user: User = Depends(get_
             "event_image": upload.image_path if upload else None,
             "status": d.status,
         })
+        if d.person_id in declined:
+            recent_out[-1].update(person_name="Unknown", person_image=None, person_image_version=None,
+                                  confidence=None, status="unknown")
 
     return {
         "registered_total": registered_total,
