@@ -22,7 +22,14 @@ test("the twin is the same camera",()=>{
 });
 test("a ticked duplicate stays so it can be unticked",()=>{
  const ticked=all.map(d=>d.deviceId==="c"||d.deviceId==="hub:pc:FHD Camera"?{...d,enabled:true}:d);
- assert.deepEqual(shown(ticked),["a","b","c","d","hub:pc:FHD Camera"]);
+ assert.deepEqual(shown(ticked),["a","c","d","hub:pc:FHD Camera"]);
+});
+test("a ticked Hub line is one line with the Hub closed too",()=>{
+ const ticked=all.map(d=>d.deviceId==="hub:pc:FHD Camera"?{...d,enabled:true}:d);
+ const closed=new Set([...ids].filter(x=>!x.startsWith("hub:")));
+ assert.ok(!shown(ticked,closed).includes("b"));
+ assert.ok(shown(ticked,closed).includes("hub:pc:FHD Camera"));
+ assert.equal(list.localTwin(ticked[4],all,"localhost").deviceId,"b");
 });
 test("Hub line stays when this browser does not have the camera",()=>{
  const i=new Set([...ids].filter(x=>x!=="b"));
