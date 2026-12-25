@@ -12,7 +12,7 @@ import CameraSetup from "../components/CameraSetup";
 import { Badge, Button, Card, Input, PageHeader } from "../components/ui";
 import { reportObservation, type AgentScan } from "../nodeObservation";
 import { fetchHubCameras, hubDevOf, isHubDevice, openHubCamera, type HubStreamHandle } from "../hubStream";
-import { hubTwin, visibleCameras } from "../cameraList";
+import { hubTwin, localTwin, visibleCameras } from "../cameraList";
 
 /**
  * A camera station. Two genuinely different shapes live on this one page:
@@ -66,6 +66,8 @@ function trackStays(stays: Stay[], faces: { label: string; known: boolean }[], n
 }
 
 const FLASH_MS = 5000;
+const SOURCE_CHECK_MS = 4000;
+const HUB_RETRY_MS = 60000; // after the Hub listed a camera it then could not show
 const SCAN_DELAY_MS = 400; // a station is unattended and long-running — gentler than the kiosk's 200ms
 const BOX_DELAY_MS = 30; // central station: pause between the box-only scans
 const HEARTBEAT_MS = 3000;
@@ -463,6 +465,12 @@ interface CameraInstanceInternal {
   // camera and this is its relayed MJPEG as a MediaStream (hubStream.ts).
   // null for a local camera.
   hub: HubStreamHandle | null;
+  // The saved tick this instance serves, for switching between the Hub's
+  // picture and the camera itself while it runs (checkSource).
+  sel: SavedCameraSelection;
+  switching: boolean;
+  staleChecks: number;
+  hubRetryAt: number;
 }
 interface CameraCard {
   cameraId: string; // stable identity — also the React key and the backend node_id (§18)
@@ -792,7 +800,8 @@ function MultiCameraStation({
     // §10 — a local camera is not opened until access is actually granted.
     // A Hub camera needs no browser permission (the Hub holds the camera).
     for (const sel of merged) {
-      if (sel.enabled && sel.cameraId && availableIds.has(sel.deviceId) && (granted || isHubDevice(sel.deviceId))
+      if (sel.enabled && sel.cameraId && (availableIds.has(sel.deviceId) && (granted || isHubDevice(sel.deviceId))
+          || (granted && localTwin(sel, devices, window.location.hostname)))
           && !(skipRunning && instancesRef.current.has(sel.cameraId))) {
         startCameraForSelection(sel);
       }
@@ -863,7 +872,7 @@ function MultiCameraStation({
         videoEl: null, heartbeatTimer: null, faceStaleTimer: null, videoRefCallback: null,
         getUserMediaCalls: 0, srcObjectAssignments: 0,
         recorder: null, recordingChunks: [], recordingId: null, recordingStartedAt: null, recordingTimer: null,
-        cardCallbacks: null, hub: null,
+        cardCallbacks: null, hub: null, sel, switching: false, staleChecks: 0, hubRetryAt: 0,
       });
     }
     const internal = instancesRef.current.get(cameraId)!;
@@ -885,53 +894,31 @@ function MultiCameraStation({
       updateCard(cameraId, { status: "error", error: blocked });
       return;
     }
-    // The Hub already holds this camera: read its relayed stream instead of
-    // opening the device here.
-    const openRelay = async (hubId: string) => {
-        const hub = await openHubCamera(hubDevOf(hubId), {
-          onState: (state, detail) => {
-            if (instancesRef.current.get(cameraId) !== internal) return;
-            if (state === "live") updateCard(cameraId, { status: "on", error: "" });
-            else if (state === "reconnecting") updateCard(cameraId, { status: "error", error: `Hub camera reconnecting: ${detail}` });
-          },
-        });
-        internal.hub = hub;
-        return hub.stream;
-    };
     try {
       let stream: MediaStream;
       if (fromHub) {
-        stream = await openRelay(sel.deviceId);
-      } else {
-        // One getUserMedia call per physical camera, period — nothing in this
-        // task's recording or activity-gating additions calls this again.
-        // Counted so the flicker fix is verifiable rather than asserted (§4).
         try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { deviceId: { exact: sel.deviceId }, ...CAMERA_CONSTRAINTS },
-          });
-          internal.getUserMediaCalls++;
-          console.debug(`[CCTV] ${cameraId} getUserMedia call #${internal.getUserMediaCalls}`);
+          stream = await openRelay(cameraId, internal, sel.deviceId);
+        } catch (err) {
+          // The Hub is closed or has no picture: open the same camera here.
+          const local = localTwin(sel, await listAllCameras(), window.location.hostname);
+          if (!local) throw err;
+          stream = await openDevice(internal, local.deviceId);
+        }
+      } else {
+        try {
+          stream = await openDevice(internal, sel.deviceId);
         } catch (err) {
           // Another program holds it. If that is the Hub, show the same
           // camera's relayed picture; never a different camera.
           if (!(err instanceof DOMException) || err.name !== "NotReadableError") throw err;
           const twin = hubTwin(sel, await listAllCameras(), window.location.hostname);
           if (!twin) throw err;
-          stream = await openRelay(twin.deviceId);
+          stream = await openRelay(cameraId, internal, twin.deviceId);
         }
       }
-      internal.stream = stream;
-      if (internal.videoEl && internal.videoEl.srcObject !== stream) {
-        internal.videoEl.srcObject = stream;
-        internal.srcObjectAssignments++;
-      }
+      attachStream(cameraId, internal, stream);
       listAllCameras().then((d) => setAvailableDeviceIds(new Set(d.map((x) => x.deviceId)))).catch(() => {});
-
-      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
-        internal.active = false;
-        updateCard(cameraId, { status: "error", error: "The camera stopped unexpectedly (unplugged, or access revoked)." });
-      });
     } catch (err) {
       updateCard(cameraId, { status: "error", error: describeCameraError(err) });
       return;
@@ -959,6 +946,125 @@ function MultiCameraStation({
     armFaceStaleTimer(cameraId, internal);
     runScanLoop(cameraId, internal);
   }
+
+  // The Hub already holds this camera: read its relayed stream instead of
+  // opening the device here.
+  async function openRelay(cameraId: string, internal: CameraInstanceInternal, hubId: string) {
+    const hub = await openHubCamera(hubDevOf(hubId), {
+      onState: (state, detail) => {
+        if (instancesRef.current.get(cameraId) !== internal) return;
+        if (state === "live") updateCard(cameraId, { status: "on", error: "" });
+        else if (state === "reconnecting") updateCard(cameraId, { status: "error", error: `Hub camera reconnecting: ${detail}` });
+      },
+    });
+    internal.hub = hub;
+    return hub.stream;
+  }
+
+  // One getUserMedia call per opening of a physical camera — nothing in
+  // recording or activity gating calls this again. Counted so the flicker fix
+  // is verifiable rather than asserted (§4).
+  async function openDevice(internal: CameraInstanceInternal, deviceId: string) {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { deviceId: { exact: deviceId }, ...CAMERA_CONSTRAINTS },
+    });
+    internal.getUserMediaCalls++;
+    console.debug(`[CCTV] ${internal.cameraId} getUserMedia call #${internal.getUserMediaCalls}`);
+    return stream;
+  }
+
+  function attachStream(cameraId: string, internal: CameraInstanceInternal, stream: MediaStream) {
+    internal.stream = stream;
+    if (internal.videoEl && internal.videoEl.srcObject !== stream) {
+      internal.videoEl.srcObject = stream;
+      internal.srcObjectAssignments++;
+    }
+    stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+      if (internal.stream !== stream) return;
+      internal.active = false;
+      updateCard(cameraId, { status: "error", error: "The camera stopped unexpectedly (unplugged, or access revoked)." });
+    });
+  }
+
+  // ---- Hub closed or opened again while a camera is running: the same
+  // physical camera moves between the Hub's picture and this page on its own.
+  // Only a camera with a unique name on this computer is ever moved. ---------
+  function isRecording(internal: CameraInstanceInternal) {
+    return Boolean(internal.recorder && internal.recorder.state !== "inactive");
+  }
+
+  async function checkSource(cameraId: string, internal: CameraInstanceInternal) {
+    if (internal.switching || !internal.active) return;
+    const gone = () => instancesRef.current.get(cameraId) !== internal || !internal.active;
+    const host = window.location.hostname;
+    internal.switching = true;
+    try {
+      if (internal.hub) {
+        // Hub → camera: after two checks in a row without a new picture.
+        internal.staleChecks = internal.hub.fresh() ? 0 : internal.staleChecks + 1;
+        if (internal.staleChecks < 2) return;
+        const all = await listAllCameras();
+        const local = isHubDevice(internal.sel.deviceId)
+          ? localTwin(internal.sel, all, host)
+          : all.find((d) => d.deviceId === internal.sel.deviceId);
+        if (!local || gone()) return;
+        const stream = await openDevice(internal, local.deviceId); // fails while something still holds it
+        if (gone()) return stream.getTracks().forEach((t) => t.stop());
+        const recording = isRecording(internal);
+        if (recording) stopRecordingFor(cameraId); // saves what was recorded
+        internal.stream?.getTracks().forEach((t) => t.stop());
+        internal.hub?.stop();
+        internal.hub = null;
+        internal.staleChecks = 0;
+        attachStream(cameraId, internal, stream);
+        updateCard(cameraId, {
+          status: "on", error: "",
+          recordingError: recording ? "The Hub closed: the recording was saved and stopped." : "",
+        });
+      } else {
+        // Camera → Hub: once the Hub's list is current again and has it. A
+        // running recording is left alone; the move waits for it to end.
+        if (isRecording(internal) || Date.now() < internal.hubRetryAt) return;
+        const hubList = await fetchHubCameras(apiGet);
+        if (hubList.notice || hubList.pending || gone()) return; // old list: the Hub is not answering
+        const all = [...(await listAllCameras()).filter((d) => !isHubDevice(d.deviceId)), ...hubList.devices];
+        const hubId = isHubDevice(internal.sel.deviceId)
+          ? hubList.devices.find((d) => d.deviceId === internal.sel.deviceId)?.deviceId
+          : hubTwin(internal.sel, all, host)?.deviceId;
+        const local = isHubDevice(internal.sel.deviceId) ? localTwin(internal.sel, all, host)?.deviceId : internal.sel.deviceId;
+        if (!hubId || !local || gone()) return;
+        // The Hub cannot open a camera this page holds: let go first.
+        internal.stream?.getTracks().forEach((t) => t.stop());
+        let stream: MediaStream;
+        try {
+          stream = await openRelay(cameraId, internal, hubId);
+        } catch {
+          internal.hubRetryAt = Date.now() + HUB_RETRY_MS;
+          if (gone()) return;
+          stream = await openDevice(internal, local);
+        }
+        if (gone()) {
+          stream.getTracks().forEach((t) => t.stop()); // a relayed track also closes its connection
+          return;
+        }
+        attachStream(cameraId, internal, stream);
+        updateCard(cameraId, { status: "on", error: "" });
+      }
+    } catch (err) {
+      // Keep what is there and try again at the next check.
+      console.debug(`[CCTV] ${cameraId} camera source check`, err);
+    } finally {
+      internal.switching = false;
+    }
+  }
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      for (const [cameraId, internal] of instancesRef.current) void checkSource(cameraId, internal);
+    }, SOURCE_CHECK_MS);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ---- Stop (§6/§18) — unchecking is the only "remove": this camera only,
   // others keep running, and the saved selection's enabled flag (already
@@ -1457,7 +1563,9 @@ function MultiCameraStation({
         ) : (
           <div className="flex flex-wrap gap-x-6 gap-y-1.5">
             {visibleCameras(selections, availableDeviceIds, window.location.hostname).map((sel) => {
-              const isAvailable = availableDeviceIds.has(sel.deviceId);
+              // A ticked Hub camera stays usable with the Hub closed: the page opens it itself.
+              const isAvailable = availableDeviceIds.has(sel.deviceId) || (sel.enabled
+                && !!localTwin(sel, selections.filter((s) => availableDeviceIds.has(s.deviceId)), window.location.hostname));
               return (
                 <label key={sel.deviceId} className={`flex items-center gap-2 text-sm ${isAvailable ? "text-gray-800" : "text-gray-400"}`}>
                   <input
