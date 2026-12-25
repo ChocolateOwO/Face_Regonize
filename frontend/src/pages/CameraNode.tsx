@@ -12,6 +12,7 @@ import CameraSetup from "../components/CameraSetup";
 import { Badge, Button, Card, Input, PageHeader } from "../components/ui";
 import { reportObservation, type AgentScan } from "../nodeObservation";
 import { fetchHubCameras, hubDevOf, isHubDevice, openHubCamera, type HubStreamHandle } from "../hubStream";
+import { hubTwin, visibleCameras } from "../cameraList";
 
 /**
  * A camera station. Two genuinely different shapes live on this one page:
@@ -884,12 +885,10 @@ function MultiCameraStation({
       updateCard(cameraId, { status: "error", error: blocked });
       return;
     }
-    try {
-      let stream: MediaStream;
-      if (fromHub) {
-        // The Hub already holds this camera: read its relayed stream instead
-        // of opening the device here (never a getUserMedia call for it).
-        const hub = await openHubCamera(hubDevOf(sel.deviceId), {
+    // The Hub already holds this camera: read its relayed stream instead of
+    // opening the device here.
+    const openRelay = async (hubId: string) => {
+        const hub = await openHubCamera(hubDevOf(hubId), {
           onState: (state, detail) => {
             if (instancesRef.current.get(cameraId) !== internal) return;
             if (state === "live") updateCard(cameraId, { status: "on", error: "" });
@@ -897,16 +896,30 @@ function MultiCameraStation({
           },
         });
         internal.hub = hub;
-        stream = hub.stream;
+        return hub.stream;
+    };
+    try {
+      let stream: MediaStream;
+      if (fromHub) {
+        stream = await openRelay(sel.deviceId);
       } else {
         // One getUserMedia call per physical camera, period — nothing in this
         // task's recording or activity-gating additions calls this again.
         // Counted so the flicker fix is verifiable rather than asserted (§4).
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { deviceId: { exact: sel.deviceId }, ...CAMERA_CONSTRAINTS },
-        });
-        internal.getUserMediaCalls++;
-        console.debug(`[CCTV] ${cameraId} getUserMedia call #${internal.getUserMediaCalls}`);
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { deviceId: { exact: sel.deviceId }, ...CAMERA_CONSTRAINTS },
+          });
+          internal.getUserMediaCalls++;
+          console.debug(`[CCTV] ${cameraId} getUserMedia call #${internal.getUserMediaCalls}`);
+        } catch (err) {
+          // Another program holds it. If that is the Hub, show the same
+          // camera's relayed picture; never a different camera.
+          if (!(err instanceof DOMException) || err.name !== "NotReadableError") throw err;
+          const twin = hubTwin(sel, await listAllCameras(), window.location.hostname);
+          if (!twin) throw err;
+          stream = await openRelay(twin.deviceId);
+        }
       }
       internal.stream = stream;
       if (internal.videoEl && internal.videoEl.srcObject !== stream) {
@@ -1443,7 +1456,7 @@ function MultiCameraStation({
           <div className="text-sm text-gray-400">No cameras detected on this PC yet.</div>
         ) : (
           <div className="flex flex-wrap gap-x-6 gap-y-1.5">
-            {selections.map((sel) => {
+            {visibleCameras(selections, availableDeviceIds, window.location.hostname).map((sel) => {
               const isAvailable = availableDeviceIds.has(sel.deviceId);
               return (
                 <label key={sel.deviceId} className={`flex items-center gap-2 text-sm ${isAvailable ? "text-gray-800" : "text-gray-400"}`}>
