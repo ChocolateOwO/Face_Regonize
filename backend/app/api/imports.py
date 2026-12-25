@@ -11,6 +11,7 @@ from sqlmodel import Session, select
 from app.auth.deps import get_current_user
 from app.database.db import get_session
 from app.models.models import ImportJob, ImportRow, User
+from app.services import sheet_autosync
 from app.services.export_service import to_csv_bytes, to_xlsx_bytes
 from pydantic import BaseModel
 
@@ -24,16 +25,16 @@ from app.services.import_service import (
     NAME_HEADER_KEYWORDS,
     PHOTO_HEADER_KEYWORDS,
     build_preview,
-    build_sheet_sync_preview,
+    attach_tags,
+    create_sheet_job,
+    sheet_preview_rows,
     CONSENT_CHANGED_NOTES,
     CONSENT_NOTE_UNKNOWN,
     CONSENT_UNKNOWN,
-    attach_tags,
     detect_consent_column,
     detect_tags_column,
     TAGS_MODES,
     existing_normalized_names,
-    existing_people_by_name,
     next_auto_id_start,
     parse_spreadsheet,
     pick_column,
@@ -283,14 +284,8 @@ def preview_sheet_import(
             "resolved_photo_column": resolved_photo_column,
         }
 
-    start_id = next_auto_id_start(session)
-    existing_people = existing_people_by_name(session)
-    preview_rows = build_sheet_sync_preview(
-        df, resolved_name_column, resolved_photo_column, start_id, existing_people,
-        resolved_consent_column,
-    )
+    preview_rows = sheet_preview_rows(session, df, resolved_name_column, resolved_photo_column)
     resolved_tags_column = detect_tags_column(df)
-    attach_tags(preview_rows, df, resolved_tags_column)
 
     # Remember the link so "Sync now" does not need it pasted again.
     setting = session.get(Setting, "import_sheet_url")
@@ -300,31 +295,7 @@ def preview_sheet_import(
         setting = Setting(key="import_sheet_url", value=body.url)
     session.add(setting)
 
-    job = ImportJob(
-        filename=sheet_display_name(body.url),
-        file_type="google_sheet",
-        total_rows=len(preview_rows),
-        status="pending",
-        imported_by=user.id,
-    )
-    session.add(job)
-    session.commit()
-    session.refresh(job)
-
-    for row in preview_rows:
-        session.add(ImportRow(
-            import_id=job.id,
-            row_number=row["row_number"],
-            participant_id=row["participant_id"],
-            first_name=row["name"],
-            image_url=row["image_url"] or None,
-            status=row["status"],
-            error_message=row["message"] or None,
-            consent=row.get("consent"),
-            tags=row.get("tags"),
-            tag_errors=", ".join(row.get("invalid_tags") or []) or None,
-        ))
-    session.commit()
+    job = create_sheet_job(session, preview_rows, sheet_display_name(body.url), user.id)
 
     update_count = sum(1 for r in preview_rows if r["status"] == "ready" and r["message"].startswith("UPDATE"))
     new_count = sum(1 for r in preview_rows if r["status"] in ("ready", "missing_photo")) - update_count
@@ -374,6 +345,34 @@ def get_sheet_url(session: Session = Depends(get_session), user: User = Depends(
     """The last sheet synced, so the page can offer it again."""
     setting = session.get(Setting, "import_sheet_url")
     return {"url": setting.value if setting else ""}
+
+
+class SheetAutoRequest(BaseModel):
+    on: bool
+    url: str = ""
+    name_column: str = ""
+    photo_column: str | None = None
+
+
+@router.get("/import/sheet/auto")
+def get_sheet_auto(session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    """Whether realtime sync is on, and how the last check went."""
+    return sheet_autosync.status(session)
+
+
+@router.put("/import/sheet/auto")
+def set_sheet_auto(
+    body: SheetAutoRequest,
+    session: Session = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    if body.on:
+        if not body.url.strip() or not body.name_column:
+            raise HTTPException(422, "Realtime sync needs the sheet link and the name column.")
+        sheet_autosync.enable(session, body.url.strip(), body.name_column, body.photo_column, user.id)
+    else:
+        sheet_autosync.disable(session)
+    return sheet_autosync.status(session)
 
 
 @router.post("/import/{import_id}/confirm")

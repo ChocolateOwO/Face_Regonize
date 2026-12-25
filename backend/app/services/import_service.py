@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import io
 import re
+import threading
 from datetime import datetime
 
 import pandas as pd
@@ -648,6 +649,40 @@ def build_preview(
     return rows
 
 
+def sheet_preview_rows(session: Session, df: pd.DataFrame, name_column: str, photo_column: str | None) -> list[dict]:
+    """The rows of one Google Sheet read, matched against the participants."""
+    rows = build_sheet_sync_preview(
+        df, name_column, photo_column, next_auto_id_start(session),
+        existing_people_by_name(session), detect_consent_column(df),
+    )
+    attach_tags(rows, df, detect_tags_column(df))
+    return rows
+
+
+def create_sheet_job(session: Session, rows: list[dict], filename: str, user_id) -> ImportJob:
+    """Store sheet rows as a pending import job, ready for run_import_job."""
+    job = ImportJob(filename=filename, file_type="google_sheet", total_rows=len(rows),
+                    status="pending", imported_by=user_id)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    for row in rows:
+        session.add(ImportRow(
+            import_id=job.id,
+            row_number=row["row_number"],
+            participant_id=row["participant_id"],
+            first_name=row["name"],
+            image_url=row["image_url"] or None,
+            status=row["status"],
+            error_message=row["message"] or None,
+            consent=row.get("consent"),
+            tags=row.get("tags"),
+            tag_errors=", ".join(row.get("invalid_tags") or []) or None,
+        ))
+    session.commit()
+    return job
+
+
 def _download_image_bytes(url: str) -> bytes:
     if is_google_drive_url(url):
         try:
@@ -665,7 +700,9 @@ def _download_image_bytes(url: str) -> bytes:
     return resp.content
 
 
-def _record_registration_consent(session: Session, person_id: str, consent: str | None) -> str:
+def _record_registration_consent(
+    session: Session, person_id: str, consent: str | None, unattended: bool = False,
+) -> str:
     """Turn a registration form answer into a ConsentRecord. Returns what it did.
 
     source="registration" is deliberately distinct from "kiosk": it says the
@@ -726,6 +763,10 @@ def _record_registration_consent(session: Session, person_id: str, consent: str 
     ).first()
     if latest_overall is not None and latest_overall.source == "admin":
         return "admin_override"
+    # A realtime sync runs with nobody watching, so it is not the "admin pressed
+    # Sync" act described above: the person's own kiosk answer stays.
+    if unattended and latest_overall is not None and latest_overall.source == "kiosk":
+        return "kiosk_kept"
 
     # Only registration rows - a kiosk or admin record is never the baseline.
     latest_registration = session.exec(
@@ -743,7 +784,19 @@ def _record_registration_consent(session: Session, person_id: str, consent: str 
     return "recorded" if latest_registration is None else "updated"
 
 
-def run_import_job(import_id: str, duplicate_strategy: str, tags_mode: str | None = None) -> None:
+# One import writes at a time: a pressed sync and a realtime sync must not
+# hand out or update the same participant id together.
+_RUN_LOCK = threading.Lock()
+
+
+def run_import_job(
+    import_id: str, duplicate_strategy: str, tags_mode: str | None = None, unattended: bool = False,
+) -> None:
+    with _RUN_LOCK:
+        _run_import_job(import_id, duplicate_strategy, tags_mode, unattended)
+
+
+def _run_import_job(import_id: str, duplicate_strategy: str, tags_mode: str | None, unattended: bool) -> None:
     with Session(engine) as session:
         job = session.get(ImportJob, import_id)
         if not job:
@@ -781,7 +834,7 @@ def run_import_job(import_id: str, duplicate_strategy: str, tags_mode: str | Non
                         if _apply_row_tags(person, row, tags_mode):
                             session.add(person)
                             session.commit()
-                        outcome = _record_registration_consent(session, person.id, row.consent)
+                        outcome = _record_registration_consent(session, person.id, row.consent, unattended)
                         # Say so in the results, otherwise a sync that DID change
                         # someone's consent looks identical to one that skipped
                         # them entirely.
@@ -827,6 +880,12 @@ def run_import_job(import_id: str, duplicate_strategy: str, tags_mode: str | Non
                     select(Person).where(Person.participant_id == row.participant_id)
                 ).first()
 
+                # Ids are picked at preview time. If another import used this one
+                # since, take a fresh id instead of overwriting that person.
+                if existing and normalize_name(f"{existing.first_name} {existing.last_name or ''}") != normalize_name(row.first_name):
+                    row.participant_id = f"{next_auto_id_start(session):04d}"
+                    existing = None
+
                 if existing and duplicate_strategy == "skip":
                     # The participant is skipped, but their PDPA answer is not:
                     # this branch also used to drop consent on the floor, so an
@@ -835,7 +894,7 @@ def run_import_job(import_id: str, duplicate_strategy: str, tags_mode: str | Non
                     if _apply_row_tags(existing, row, tags_mode):
                         session.add(existing)
                         session.commit()
-                    outcome = _record_registration_consent(session, existing.id, row.consent)
+                    outcome = _record_registration_consent(session, existing.id, row.consent, unattended)
                     note = _consent_note(outcome, row.consent)
                     row.status = "skipped"
                     row.error_message = note or "Participant ID already exists (skipped)"
@@ -895,7 +954,7 @@ def run_import_job(import_id: str, duplicate_strategy: str, tags_mode: str | Non
                 # ALSO fails does the row become an error - reported here
                 # rather than by the generic handler below, so the already
                 # counted success is taken back instead of being counted twice.
-                _record_registration_consent(session, (existing or person).id, row.consent)
+                _record_registration_consent(session, (existing or person).id, row.consent, unattended)
 
                 try:
                     apply_index_change(

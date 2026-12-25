@@ -1,6 +1,6 @@
 // Import page: upload CSV/Excel or a Google Sheet, map columns, preview and run.
 import { useEffect, useRef, useState } from "react";
-import { apiGet, apiPostForm, apiPostJson, ApiError, downloadFile } from "../api/client";
+import { apiGet, apiPostForm, apiPostJson, apiPutJson, ApiError, downloadFile } from "../api/client";
 import { Badge, Button, Card, Input, PageHeader, Spinner } from "../components/ui";
 
 interface ColumnCandidate {
@@ -74,6 +74,15 @@ interface ImportJobStatus {
   current_stage: string;
 }
 
+interface SheetAutoStatus {
+  on: boolean;
+  url: string;
+  interval_seconds: number;
+  last_check: string | null;
+  last_error: string | null;
+  last_failed: number;
+}
+
 type Stage = "upload" | "columns" | "preview" | "importing" | "done";
 
 export default function Import() {
@@ -95,11 +104,35 @@ export default function Import() {
   const fileRef = useRef<File | null>(null); // kept so we can resend it once the user resolves an ambiguous column
 
   // Source mode. "file" is the original upload flow, unchanged. "sheet" reads
-  // a shared Google Sheet on demand — there is no background polling, so a
-  // sync only ever happens because someone pressed the button.
+  // a shared Google Sheet, either when the button is pressed or in realtime
+  // (the backend then keeps re-reading it after this first reviewed import).
   const [source, setSource] = useState<"file" | "sheet">("file");
   const [sheetUrl, setSheetUrl] = useState("");
   const sheetUrlRef = useRef("");   // the url the current preview came from
+  const [realtime, setRealtime] = useState(false);
+  const [auto, setAuto] = useState<SheetAutoStatus | null>(null);
+
+  useEffect(() => {
+    if (stage !== "upload") return;
+    const load = () =>
+      apiGet("/api/import/sheet/auto").then((d: SheetAutoStatus) => setAuto(d)).catch(() => {});
+    load();
+    const timer = window.setInterval(load, 10000);
+    return () => window.clearInterval(timer);
+  }, [stage]);
+
+  useEffect(() => {
+    if (auto?.on) setRealtime(true);
+  }, [auto?.on]);
+
+  async function stopRealtime() {
+    try {
+      setAuto(await apiPutJson("/api/import/sheet/auto", { on: false }));
+      setRealtime(false);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not stop realtime sync.");
+    }
+  }
 
   useEffect(() => {
     // Offer back the sheet synced last time, so "Sync now" is one click.
@@ -189,6 +222,23 @@ export default function Import() {
     const form = new FormData();
     form.append("duplicate_strategy", duplicateStrategy);
     await apiPostForm(`/api/import/${preview.import_id}/confirm`, form);
+    if (source === "sheet") {
+      // The chosen mode applies from this import on.
+      try {
+        if (realtime) {
+          await apiPutJson("/api/import/sheet/auto", {
+            on: true,
+            url: sheetUrlRef.current,
+            name_column: preview.name_column,
+            photo_column: preview.photo_column,
+          });
+        } else if (auto?.on && auto.url === sheetUrlRef.current) {
+          await apiPutJson("/api/import/sheet/auto", { on: false });
+        }
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Imported, but the sync mode was not saved.");
+      }
+    }
     setStage("importing");
   }
 
@@ -271,6 +321,34 @@ export default function Import() {
                   {loading ? "Reading sheet..." : "Sync now"}
                 </Button>
               </div>
+              <div className="flex flex-wrap gap-4 mt-3 text-sm text-gray-700">
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="sync-mode" checked={!realtime} onChange={() => setRealtime(false)} />
+                  Press to sync
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="sync-mode" checked={realtime} onChange={() => setRealtime(true)} />
+                  Realtime (checks every {auto?.interval_seconds ?? 30} seconds)
+                </label>
+              </div>
+              {realtime && !auto?.on && (
+                <p className="text-xs text-gray-500 mt-1">
+                  Press Sync now and start the import once. Realtime sync begins after that.
+                </p>
+              )}
+              {auto?.on && (
+                <div className="mt-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-gray-700">
+                  <p className="break-all">Realtime sync is on for {auto.url}</p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Last check: {auto.last_check ? auto.last_check.replace("T", " ") : "not yet"}
+                    {auto.last_failed > 0 && ` · ${auto.last_failed} row(s) failed: press Sync now to see them`}
+                  </p>
+                  {auto.last_error && <p className="text-xs text-red-600 mt-1">{auto.last_error}</p>}
+                  <Button variant="secondary" onClick={stopRealtime} className="mt-2">
+                    Stop realtime sync
+                  </Button>
+                </div>
+              )}
               <p className="text-xs text-gray-400 mt-3">
                 The sheet must be shared: open it in Google Sheets, then Share → General access → “Anyone with the link” → Viewer.
                 Press Sync now whenever the sheet changes — new people are added, and anyone whose photo link changed is updated.
