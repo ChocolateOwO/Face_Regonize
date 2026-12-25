@@ -6,55 +6,55 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## backend/app/
 
-- `__init__.py` - (no header line - add one)
+- `__init__.py` - Reconize backend application package (FastAPI).
 
 ## backend/app/api/
 
-- `__init__.py` - (no header line - add one)
+- `__init__.py` - HTTP API routers, one module per area; main.py mounts them.
 - `activities.py` - Event activities, and which one the kiosk is currently checking people into.  [ActivityCreate, ActivityUpdate, CurrentUpdate]
-- `admin.py` - (no header line - add one)
-- `attendees.py` - (no header line - add one)
-- `auth.py` - (no header line - add one)  [LoginRequest, LoginResponse]
-- `export.py` - (no header line - add one)
-- `files.py` - (no header line - add one)
-- `history.py` - (no header line - add one)
+- `admin.py` - Admin data tools: row counts and clearing attendance or recognition history.
+- `attendees.py` - Attendee list: participants with their check-in summary, paged.
+- `auth.py` - Sign-in: issues the JWT and the file-read cookie for stored images.  [LoginRequest, LoginResponse]
+- `export.py` - CSV/Excel export of people, attendance and recognition history.
+- `files.py` - Serves stored images and files to signed-in users (token or file cookie).
+- `history.py` - Recognition history: list, filter and delete detections (seq cursor for the Hub).
 - `hub_cameras.py` - Hub cameras for the CCTV station (see services/hub_camera.py).
 - `identity_candidates.py` - Phase F1 — admin controls for the evaluation-candidate backfill.  [BackfillBody]
-- `imports.py` - (no header line - add one)  [SheetPreviewRequest]
+- `imports.py` - Participant import from CSV/Excel or Google Sheets: template, preview, run and job status.  [SheetPreviewRequest]
 - `local_video_drive.py` - Admin-only Drive input endpoints for the video experiment.  [FolderRequest, BatchRequest]
 - `local_video_experiment.py` - Admin-only raw streamed video upload; no multipart spool.  [ExampleReview]
 - `look.py` - POST /api/look — stateless face recognition for one JPEG (robot hub).  [LookBusy, _BodyTooLarge, LookBodyLimit]
 - `network.py` - Which addresses this machine can be reached on, and a QR code for them.
 - `nodes.py` - Distributed camera nodes: registration, presence, recognition-index sync,  [NodeRegisterBody, HeartbeatBody, AgentMatch, NodeEventBody, ObservedFace, NodeObservationBody]
-- `pdpa.py` - (no header line - add one)  [RecordConsentBody]
-- `people.py` - (no header line - add one)  [CallAsBody, VoiceProfileBody]
-- `photo_batches.py` - (no header line - add one)  [CreateBatchBody, RetentionChangeBody, DriveDestinationValidateBody, DriveUploadBody, FaceBoxBody]
-- `recognition.py` - (no header line - add one)
-- `reports.py` - (no header line - add one)
+- `pdpa.py` - PDPA consent: record a participant's choice and list everyone's latest consent.  [RecordConsentBody]
+- `people.py` - Participants: list, create, edit, delete, photo, tags, call-as and voice profile.  [CallAsBody, VoiceProfileBody]
+- `photo_batches.py` - Event Photo batches: create, upload, process, retention, download and Drive upload.  [CreateBatchBody, RetentionChangeBody, DriveDestinationValidateBody, DriveUploadBody, FaceBoxBody]
+- `recognition.py` - Kiosk/upload recognition: match faces in a photo and record check-ins.
+- `reports.py` - Dashboard numbers and attendance reports, overall and per activity.
 - `scan_settings.py` - Per-run controls: authenticated defaults, admin-only validation; no DB writes.  [ScanSettingsRoute]
-- `settings_routes.py` - (no header line - add one)  [SettingsUpdate]
-- `system.py` - (no header line - add one)
+- `settings_routes.py` - App settings (threshold, retention, cameras and others): read and update.  [SettingsUpdate]
+- `system.py` - System info (GPU, versions) and the default-credentials security status.
 - `update_routes.py` - Application update endpoints. Admin-only, using the same auth dependency  [InstallBody]
-- `uploads.py` - (no header line - add one)
+- `uploads.py` - Uploaded recognition photos: list, view with detections, delete.
 
 ## backend/app/auth/
 
-- `__init__.py` - (no header line - add one)
-- `deps.py` - (no header line - add one)
-- `security.py` - (no header line - add one)
+- `__init__.py` - Authentication: password hashing, JWT tokens and request dependencies.
+- `deps.py` - FastAPI auth dependencies: current user, admin, station and machine (robot-hub) access.
+- `security.py` - Password hashing (bcrypt) and JWT access/file token create and decode.
 
 ## backend/app/
 
-- `config.py` - (no header line - add one)
+- `config.py` - Settings read from .env: paths, database, JWT, recognition and Hub options.
 
 ## backend/app/database/
 
-- `__init__.py` - (no header line - add one)
-- `db.py` - (no header line - add one)
+- `__init__.py` - SQLite engine and session helpers.
+- `db.py` - SQLite engine, table creation and the request session dependency.
 
 ## backend/app/face_recognition/
 
-- `__init__.py` - (no header line - add one)
+- `__init__.py` - InsightFace engine, enrollment and the in-memory face index.
 - `cuda_dlls.py` - Make the CUDA execution provider's DLL dependencies findable on Windows.
 - `engine.py` - Face detection + embedding wrapper around InsightFace.  [InferenceBusy, DetectedFace]
 - `enrollment.py` - Choosing which detected face owns a participant's enrollment photo.  [EnrollmentFaceError]
@@ -62,7 +62,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## backend/app/
 
-- `main.py` - (no header line - add one)  [SPAStaticFiles]
+- `main.py` - FastAPI app: startup (migrations, model, index), routers, health and the built frontend.  [SPAStaticFiles]
 
 ## backend/app/migrations/
 
@@ -86,14 +86,15 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## backend/app/models/
 
-- `__init__.py` - (no header line - add one)
+- `__init__.py` - SQLModel database tables.
 - `identity_models.py` - Phase F1 — identity-evaluation tables, on their OWN SQLModel metadata.  [IdentityModel, EventIdentitySample, EventIdentityCandidate]
-- `models.py` - (no header line - add one)  [User, Person, Upload, FaceDetection, HistorySequence, Activity]
+- `models.py` - All SQLModel tables: users, people, uploads, detections, attendance, consent, batches and more.  [User, Person, Upload, FaceDetection, HistorySequence, Activity]
 
 ## backend/app/services/
 
-- `__init__.py` - (no header line - add one)
+- `__init__.py` - Business logic used by the API routers and background jobs.
 - `batch_edit_lock.py` - Phase D1 — arbitration between a geometry edit and the things that READ a
+- `consent_mask.py` - Who has declined consent, and how an answer hides them from other programs.
 - `drive_destination_service.py` - Manual Google Drive destination — an admin pastes an existing Drive folder  [DriveDestinationError, PickerGrantRequired, _UploadFile]
 - `drive_video_batch.py` - Drive batch records for Local Video Experiment, never Event/Legacy Drive.
 - `drive_video_source.py` - Link-only video input under drive.readonly. Never mutates remote files.  [DriveVideoError, GrantRequired, DownloadCancelled]
@@ -104,7 +105,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `event_pipeline_service.py` - Continuous Processing Pipeline (Phase B).  [PhotoWorkItem, _BoundedStage, EventPhotoPipeline]
 - `events_feed.py` - A tiny in-process pub/sub for the CCTV page's global Recent Detections
 - `export_selection_service.py` - Phase O — one export selection, shared by the ZIP download and the Drive upload.  [ExportSelectionError, ExportSelection]
-- `export_service.py` - (no header line - add one)
+- `export_service.py` - Turns row dicts into CSV or Excel bytes for downloads.
 - `face_geometry_service.py` - Phase D1 — Event Photo face bounding-box geometry edits.  [GeometryError]
 - `fs_util.py` - Small filesystem helpers shared by the photo-output writers.
 - `google_drive_folder_service.py` - Service-account access to a shared Google Drive FOLDER — listing and  [DriveFolderError, DriveImageFile]
@@ -140,8 +141,8 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `scan_settings.py` - Validated per-run scan controls. No persistence or recognition configuration changes.  [ScanSettings]
 - `security_defaults.py` - Is this install still using the public default credentials?
 - `settings_cache.py` - In-memory cache for settings read on the hot recognition path.  [OverrideError]
-- `storage_service.py` - (no header line - add one)
-- `system_info.py` - (no header line - add one)
+- `storage_service.py` - Image decode (incl. HEIC) and saving/reading files under the storage folder.
+- `system_info.py` - Collects OS, CPU, RAM, GPU and library versions for the System info page.
 - `update_service.py` - Application update: detection, preflight, and initiation.  [UpdateError]
 - `video_devices.py` - Video-only sessions. Never change Event/kiosk models or provider settings.  [VideoSettings, DeviceError]
 - `video_render.py` - Tagged video: an optional extra pass that writes a copy of a source video  [RenderSettings, RenderCancelled, RenderError, ByteBudgetQueue]
@@ -171,6 +172,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_drive_picker.py` - Phase H — Google Picker for the Drive DESTINATION folder.  [PickerCase, TokenTests, MintTests, ConfigTests, RouteOrderTests, FolderRefTests]
 - `test_drive_upload_flows.py` - Google Drive destination: Picker-first, upload into an existing folder, and  [_Resp, FakeDrive, ExplainTests, ValidateTests, FakeAbout, ConnectedAccountTests]
 - `test_drive_video_batch.py` - Mocked Drive + synthetic AVI. No real OAuth, Drive, identities or user video.  [FakeRequest, DriveBatchTests, SimpleHttpError]
+- `test_event_completion_guard.py` - A batch whose processed count differs from its accepted count is never ready and keeps its staging files.  [CompletionGuardTests]
 - `test_event_eta.py` - Phase G4 — local-processing ETA (EWMA, transient, never persisted).  [EtaServiceTests, EtaApiShapeTests]
 - `test_event_identity_gallery.py` - Phase F1 — Event-only identity scoring.  [GalleryTestCase, ScoringTests, TrustTierTests, AggregationTests, IsolationTests]
 - `test_event_photo_completeness.py` - Phase N1 — Output Completeness Invariant.  [CompletenessTestCase, RejectionVsFailureTests, LocalOutputReadyTests, RetryUnresolvedTests]
@@ -178,6 +180,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_event_photo_fanout.py` - Phase D0 — Derived Output Fan-Out.  [FanOutTestCase, MultiPersonFanOutTests, AmbienceFanOutTests]
 - `test_event_photo_resolution.py` - Phase C1 — Crowd/Original-Resolution regression verification.  [ResolutionTestCase, NoFaceResolutionTests, FaceResolutionTests, CrowdScaleResolutionTests]
 - `test_event_photo_tiling.py` - Synthetic arrays and fake detector/model only; no DB, photos or GPU loads.  [Detector, TilingTests]
+- `test_event_pipeline_memory.py` - Bounded memory regression, independent of allocator/RSS noise.  [PipelineMemoryTests]
 - `test_event_pipeline_service.py` - Phase B — Continuous Processing Pipeline.  [FakeSource, PipelineTestCase, BenchmarkProfileTests, MixedBatchIntegrationTests, MaxInflightTests, CancellationTests]
 - `test_export_selection.py` - Phase O — one ExportSelection for the ZIP download and the Drive upload.  [Fixture, RuleTests, ZipTests, ZipArchiveTests, DriveTests, RouteTests]
 - `test_face_geometry.py` - Phase D1 — face bounding-box geometry editor.  [GeometryTestCase, ValidationTests, FailClosedContainmentTests, GateAndLockTests, TransactionTests, RenderTests]
@@ -197,7 +200,9 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_list_pagination.py` - Step 10 — I1 People / I2 PDPA / I3 Attendees pagination.  [ListCase, PeopleTests, AttendeeTests, PdpaTests]
 - `test_local_upload_source.py` - Phase A2 — Local-upload PhotoSource.  [SanitizeBasenameTests, DedupeBasenameTests, LocalUploadPhotoSourceTests, LocalBatchLifecycleTestCase, LocalBatchCompletenessTests, CreateLocalBatchTests]
 - `test_local_video_experiment.py` - Synthetic sequential videos + fake detector/identities. No Drive/real data.  [VideoCase]
+- `test_login_limit.py` - Sign-in attempt limit: blocks repeated guesses, per address and username.  [LoginLimitTests]
 - `test_look_api.py` - Workstream 2 — POST /api/look: stateless recognition for robot-hub frames.  [LookCase, ResponseTests, ErrorTests, OpenApiTests, EngineLockTimeoutTests, BodyLimitMiddlewareTests]
+- `test_machine_consent.py` - A machine account is never told about a participant who declined consent; people still are.  [MachineConsentTests]
 - `test_machine_role.py` - Phase 3 — machine account (robot): deny by default, explicit allowlist.  [RouteTableTests, MachineCase, DependencyTests, AllowlistBehaviourTests, WebSocketAuthTests, ScriptTests]
 - `test_mask_style_options.py` - Phase D2 — privacy mask styles: built-in emoji, validated custom PNG, and  [BuiltinEmojiTests, UploadValidationTests, CompositingTests, RenderTests, CreateBatchTests, ApiWiringTests]
 - `test_migration_004.py` - Phase 0 — migration 004 (workflow-axis columns), restored verbatim from  [Migration004ColumnsAndBackfillTests, Migration004RunnerIntegrationTests]
@@ -238,7 +243,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## frontend/src/
 
-- `App.tsx` - (no header line - add one)
+- `App.tsx` - Routes of the app; every page except Login, Privacy and 404 is behind sign-in.
 
 ## frontend/src/api/
 
@@ -248,8 +253,8 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## frontend/src/auth/
 
-- `AuthContext.tsx` - (no header line - add one)
-- `fileSession.ts` - (no header line - add one)
+- `AuthContext.tsx` - Sign-in state: login, logout and the current username for the whole app.
+- `fileSession.ts` - Keeps the file-read cookie so plain <img> tags can load stored images.
 
 ## frontend/src/
 
@@ -257,29 +262,29 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## frontend/src/components/
 
-- `BoxEditor.tsx` - (no header line - add one)
-- `CallAsEditor.tsx` - (no header line - add one)
-- `DriveDestinationPanel.tsx` - (no header line - add one)
-- `DriveVideoBatchPanel.tsx` - (no header line - add one)
-- `ExportSelectionPanel.tsx` - (no header line - add one)
-- `ImageViewer.tsx` - (no header line - add one)
-- `LanguageComboBox.tsx` - (no header line - add one)
-- `Layout.tsx` - (no header line - add one)
-- `PhotoBatchDownload.tsx` - (no header line - add one)
-- `ProtectedRoute.tsx` - (no header line - add one)
-- `ScanSettingsFields.tsx` - (no header line - add one)
-- `UpdatePanel.tsx` - (no header line - add one)
-- `VideoBatchSources.tsx` - (no header line - add one)
-- `VideoMatchPreview.tsx` - (no header line - add one)
-- `VideoRenderControls.tsx` - (no header line - add one)
-- `VoiceProfileEditor.tsx` - (no header line - add one)
-- `ui.tsx` - (no header line - add one)
+- `BoxEditor.tsx` - Draw and correct face boxes on an Event Photo.
+- `CallAsEditor.tsx` - Edit how a voice/robot client addresses a participant (call-as name).
+- `DriveDestinationPanel.tsx` - Pick and check a Google Drive folder, then upload an Event Photo batch to it.
+- `DriveVideoBatchPanel.tsx` - Choose videos from a Google Drive folder and start a video batch.
+- `ExportSelectionPanel.tsx` - Which Event Photo outputs to export (shared by Download ZIP and Drive upload).
+- `ImageViewer.tsx` - Full-size photo viewer with zoom and pan.
+- `LanguageComboBox.tsx` - Combobox for a participant's spoken language (common list or any language tag).
+- `Layout.tsx` - Page shell: sidebar menu, phone menu, language/help links and the security banner.
+- `PhotoBatchDownload.tsx` - Download ZIP button for an Event Photo batch (streams to disk when the browser can).
+- `ProtectedRoute.tsx` - Sends signed-out users to Login and starts the file session first.
+- `ScanSettingsFields.tsx` - Inputs for camera FPS, wait after a scan and scans per second.
+- `UpdatePanel.tsx` - Settings panel for checking, downloading and applying app updates.
+- `VideoBatchSources.tsx` - Per-video rows of a video batch: progress, errors and tagged-video output.
+- `VideoMatchPreview.tsx` - Shows a person's best video frame with its face box and a correct/incorrect verdict.
+- `VideoRenderControls.tsx` - Tagged-video options (decoder/encoder, detector, audio) and render status buttons.
+- `VoiceProfileEditor.tsx` - Edit a participant's title and spoken language for voice clients.
+- `ui.tsx` - Small shared UI parts: cards, buttons, inputs, badges, tabs, pagination.
 
 ## frontend/src/hooks/
 
-- `cachedGetStore.ts` - (no header line - add one)
-- `useCachedGet.ts` - (no header line - add one)
-- `useLiveEvents.ts` - (no header line - add one)
+- `cachedGetStore.ts` - Shared cache behind useCachedGet; cleared after changes and on logout.
+- `useCachedGet.ts` - GET with a per-user cache, so returning to a page shows data at once and refreshes.
+- `useLiveEvents.ts` - Subscribes to the live recognition event feed (WebSocket).
 
 ## frontend/src/
 
@@ -293,33 +298,33 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## frontend/src/
 
-- `main.tsx` - (no header line - add one)
+- `main.tsx` - Browser entry: installs camera turn and Hub camera hooks, then renders App.
 - `nodeObservation.ts` - Live presence for one CCTV camera: forward what the Local Agent just saw
 
 ## frontend/src/pages/
 
-- `Activities.tsx` - (no header line - add one)
-- `Attendees.tsx` - (no header line - add one)
-- `CameraNode.tsx` - (no header line - add one)
-- `Connect.tsx` - (no header line - add one)
-- `Dashboard.tsx` - (no header line - add one)
-- `History.tsx` - (no header line - add one)
-- `Import.tsx` - (no header line - add one)
-- `LocalVideoExperiment.tsx` - (no header line - add one)
-- `Login.tsx` - (no header line - add one)
-- `NotFound.tsx` - (no header line - add one)
-- `Pdpa.tsx` - (no header line - add one)
-- `PdpaDetail.tsx` - (no header line - add one)
-- `People.tsx` - (no header line - add one)
-- `PersonDetail.tsx` - (no header line - add one)
-- `PhotoBatchDetail.tsx` - (no header line - add one)
-- `PhotoBatches.tsx` - (no header line - add one)
-- `Privacy.tsx` - (no header line - add one)
-- `Recognition.tsx` - (no header line - add one)
-- `Reports.tsx` - (no header line - add one)
-- `Settings.tsx` - (no header line - add one)
-- `UploadDetail.tsx` - (no header line - add one)
-- `Uploads.tsx` - (no header line - add one)
+- `Activities.tsx` - Activities page: create stations, pick the current one and its camera.
+- `Attendees.tsx` - Attendees page: who checked in, live-updated.
+- `CameraNode.tsx` - CCTV Live View: multi-camera preview, detection, recording, live feed and session history.
+- `Connect.tsx` - Connect page: addresses and QR codes for opening Reconize from other devices.
+- `Dashboard.tsx` - Dashboard: totals and the latest recognitions, live-updated.
+- `History.tsx` - Recognition history: search, export and delete detections.
+- `Import.tsx` - Import page: upload CSV/Excel or a Google Sheet, map columns, preview and run.
+- `LocalVideoExperiment.tsx` - Local Video Experiment (admin): recognise faces in uploaded or Drive videos.
+- `Login.tsx` - Sign-in page.
+- `NotFound.tsx` - 404 page for any address the app does not have.
+- `Pdpa.tsx` - PDPA page: everyone's consent status, with filters and search.
+- `PdpaDetail.tsx` - Old /pdpa/:id address; redirects to the participant page.
+- `People.tsx` - Participants list: search, add with a photo, delete.
+- `PersonDetail.tsx` - Participant page: photo, details, consent, voice profile and attendance.
+- `PhotoBatchDetail.tsx` - Event Photo batch page: progress, photos, faces, retention, download and Drive.
+- `PhotoBatches.tsx` - Event Photo batches list: create a batch and upload photos.
+- `Privacy.tsx` - Public privacy policy page (readable without signing in).
+- `Recognition.tsx` - Kiosk recognition page: camera check-in and photo upload.
+- `Reports.tsx` - Reports page: attendance totals per activity and exports.
+- `Settings.tsx` - Settings page: threshold, retention default, cameras and updates.
+- `UploadDetail.tsx` - One uploaded photo with its detected and matched faces.
+- `Uploads.tsx` - Uploaded recognition photos list.
 
 ## frontend/src/
 
@@ -339,7 +344,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `node-observation.test.mjs` - CCTV page -> Central live presence: built from the Local Agent's scan,
 - `photo-batch-download.test.mjs` - Node-only behavior checks: no browser server, credentials or real downloads.
 - `retention-never.test.mjs` - Event Photo retention "Never / ไม่ลบอัตโนมัติ": the shared choice list and
-- `scan-settings.test.mjs` - (no header line - add one)
+- `scan-settings.test.mjs` - Tests for scan settings defaults, ranges and the serial scan loop.
 - `tagged-video.test.mjs` - Tagged-video controls: real component render with fake hooks and API.
 - `update-status.test.mjs` - Settings → Application Updates status badge: "No published release" is a
 - `video-batch-progress.test.mjs` - Integrate the real page + Drive form + source rows with fake hooks/API.
@@ -348,14 +353,14 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## frontend/
 
-- `vite.config.ts` - (no header line - add one)
-- `vite.help.ts` - (no header line - add one)
+- `vite.config.ts` - Vite config: dev server on 5173, /api proxy to 8000, bundled Help pages.
+- `vite.help.ts` - Vite plugin that copies the Help pages (help/) into the build.
 
 ## scripts/
 
 - `init_env.py` - Create or check Reconize's .env (run by scripts/setup-windows.ps1).
 - `preflight-windows.py` - Read-only environment check. Never opens project DB or storage.
-- `qa_test.mjs` - (no header line - add one)
+- `qa_test.mjs` - Browser smoke test: sign in and open the main pages.
 
 ## tools/
 

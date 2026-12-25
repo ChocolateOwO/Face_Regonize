@@ -1,3 +1,5 @@
+"""Turns row dicts into CSV or Excel bytes for downloads."""
+
 from __future__ import annotations
 
 import io

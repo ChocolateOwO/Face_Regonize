@@ -1,3 +1,4 @@
+// Sends signed-out users to Login and starts the file session first.
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";

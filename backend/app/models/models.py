@@ -1,3 +1,5 @@
+"""All SQLModel tables: users, people, uploads, detections, attendance, consent, batches and more."""
+
 from __future__ import annotations
 
 import uuid

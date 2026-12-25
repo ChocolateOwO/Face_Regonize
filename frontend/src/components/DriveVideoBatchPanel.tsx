@@ -1,3 +1,4 @@
+// Choose videos from a Google Drive folder and start a video batch.
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiPostJson } from "../api/client";
 import { type ScanSettings, scanSettingsError } from "../api/scanSettings";

@@ -1,3 +1,5 @@
+"""Serves stored images and files to signed-in users (token or file cookie)."""
+
 from __future__ import annotations
 
 from pathlib import Path

@@ -1,3 +1,4 @@
+// Vite config: dev server on 5173, /api proxy to 8000, bundled Help pages.
 import { defineConfig } from 'vite'
 import { bundledHelp } from './vite.help.ts'
 import react from '@vitejs/plugin-react'

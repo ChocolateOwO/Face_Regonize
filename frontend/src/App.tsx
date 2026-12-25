@@ -1,3 +1,4 @@
+// Routes of the app; every page except Login, Privacy and 404 is behind sign-in.
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import ProtectedRoute from "./components/ProtectedRoute";

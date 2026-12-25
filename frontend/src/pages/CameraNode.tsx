@@ -1,3 +1,4 @@
+// CCTV Live View: multi-camera preview, detection, recording, live feed and session history.
 import { memo, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiPostForm, apiPostJson } from "../api/client";

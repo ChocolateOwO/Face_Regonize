@@ -1,3 +1,5 @@
+"""Image decode (incl. HEIC) and saving/reading files under the storage folder."""
+
 from __future__ import annotations
 
 import uuid

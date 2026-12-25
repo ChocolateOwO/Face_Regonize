@@ -1123,7 +1123,7 @@ def _finalize_batch_status(batch: PhotoBatch) -> None:
         batch.status = "failed"
         batch.current_stage = f"All {batch.total_photos} photo(s) were rejected — nothing to process."
         _set_new_axis_local_status(batch, "FAILED")
-    elif batch.failed_photos == 0:
+    elif batch.failed_photos == 0 and batch.processed_photos == accepted_photos:
         # "ready" means the local output is internally COMPLETE. That is
         # decided solely by the Output Completeness Invariant — there is no
         # human-review condition: the Review workflow was removed from the
@@ -1133,7 +1133,11 @@ def _finalize_batch_status(batch: PhotoBatch) -> None:
         _set_new_axis_local_status(batch, "READY")
     else:
         batch.status = "needs_retry"
-        batch.current_stage = f"{batch.failed_photos} photo(s) failed — see last error below."
+        missing = max(0, accepted_photos - batch.processed_photos - batch.failed_photos)
+        batch.current_stage = (
+            f"{batch.failed_photos} photo(s) failed; {missing} accepted photo(s) unaccounted for. "
+            "Output is incomplete; retain source files and inspect before retrying."
+        )
         # Still incomplete, not a terminal state — mapped to PROCESSING
         # (not a new "NEEDS_RETRY" value) so it falls under the exact same
         # retention protection PROCESSING already gets; migration 004's
@@ -1147,7 +1151,7 @@ def _finalize_batch_status(batch: PhotoBatch) -> None:
     # (see retry_unresolved_photos), so the staged copies are now pure
     # redundant disk use for however long the batch's retention window
     # lasts. Best-effort: a cleanup failure must never fail batch finalization.
-    if batch.source_type == "local":
+    if batch.source_type == "local" and batch.processed_photos + batch.failed_photos == accepted_photos:
         shutil.rmtree(upload_staging_dir(batch.id), ignore_errors=True)
 
     # Phase G4 — one place decides "the pass is over", so the persisted

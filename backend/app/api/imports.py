@@ -1,3 +1,5 @@
+"""Participant import from CSV/Excel or Google Sheets: template, preview, run and job status."""
+
 from __future__ import annotations
 
 import io

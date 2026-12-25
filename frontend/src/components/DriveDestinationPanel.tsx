@@ -1,3 +1,4 @@
+// Pick and check a Google Drive folder, then upload an Event Photo batch to it.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPostJson, apiPostJsonWithHeaders, ApiError } from "../api/client";
 import { type ExportSelectionValue, selectionIsEmpty } from "./ExportSelectionPanel";

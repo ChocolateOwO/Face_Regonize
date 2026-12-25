@@ -1,3 +1,4 @@
+// Local Video Experiment (admin): recognise faces in uploaded or Drive videos.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiPostJson, apiDelete, downloadFile, ApiError } from "../api/client";

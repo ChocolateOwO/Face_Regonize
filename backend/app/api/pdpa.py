@@ -1,3 +1,5 @@
+"""PDPA consent: record a participant's choice and list everyone's latest consent."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException

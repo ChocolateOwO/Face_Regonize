@@ -1,3 +1,4 @@
+// Settings panel for checking, downloading and applying app updates.
 import { useEffect, useRef, useState } from "react";
 import { apiGet, apiPostJson, API_BASE, ApiError } from "../api/client";
 import { Badge, Button, Card } from "./ui";

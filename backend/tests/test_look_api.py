@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -22,12 +23,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from sqlmodel import Session, SQLModel, create_engine
 
 from app.api import look as look_api
 from app.face_recognition import engine
 from app.face_recognition.engine import DetectedFace
 from app.face_recognition.index import RecognitionIndex
-from app.models.models import User
+from app.models.models import ConsentRecord, User
 from app.services import look_service, node_registry, settings_cache, storage_service
 
 USER = User(id="u1", username="admin", password_hash="x")
@@ -55,6 +57,11 @@ class LookCase(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="reconize-look-")
         self.addCleanup(self.temp.cleanup)
         storage = Path(self.temp.name)
+        db_dir = tempfile.TemporaryDirectory(prefix="reconize-look-db-")
+        self.addCleanup(db_dir.cleanup)
+        self.db = create_engine(f"sqlite:///{Path(db_dir.name) / 'consent.db'}")
+        self.addCleanup(self.db.dispose)
+        SQLModel.metadata.create_all(self.db)
         self.faces: list[DetectedFace] = []
         self.detect_calls: list[dict] = []
 
@@ -70,6 +77,7 @@ class LookCase(unittest.TestCase):
             (look_service.engine, "detect_faces", fake_detect),
             # Addresses come from the database; keep this test off the dev DB.
             (look_service, "address_for", lambda session, ids: {}),
+            (look_service, "db_engine", self.db),
             (storage_service, "STORAGE_PATH", storage),
             (storage_service, "EVENTS_DIR", storage / "events"),
             (storage_service, "THUMBNAILS_DIR", storage / "thumbnails"),
@@ -133,6 +141,32 @@ class ResponseTests(LookCase):
             self.call(jpeg(320, 240))
         self.assertEqual([p for p in self.storage.rglob("*")], [])
         self.assertEqual(node_registry._nodes, {})
+
+
+class DeclinedConsentTests(LookCase):
+    def record(self, choice: str, minute: int):
+        with Session(self.db) as session:
+            session.add(ConsentRecord(person_id="p0", choice=choice, recorded_at=datetime(2026, 1, 1, 0, minute)))
+            session.commit()
+
+    def test_latest_declined_is_answered_as_unknown(self):
+        self.faces = [DetectedFace(unit(0), (0.0, 0.0, 100.0, 100.0), 0.9)]
+        self.record("consented", 0)
+        self.assertEqual(self.call(jpeg(320, 240))["faces"][0]["status"], "matched")
+        self.record("declined", 1)
+        face = self.call(jpeg(320, 240))["faces"][0]
+        self.assertEqual(set(face), {"box", "face_score", "status", "tags"})
+        self.assertEqual(face["status"], "unknown")
+        self.record("consented", 2)
+        self.assertEqual(self.call(jpeg(320, 240))["faces"][0]["status"], "matched")
+
+    def test_batch_hides_only_the_declined_person(self):
+        faces = [DetectedFace(unit(0), (0.0, 0.0, 100.0, 100.0), 0.9), DetectedFace(unit(1), (0.0, 0.0, 50.0, 50.0), 0.9)]
+        self.record("declined", 0)
+        with patch.object(look_service.engine, "detect_faces_batch", lambda imgs, *_a, **_k: [list(faces) for _ in imgs]):
+            out = look_service.look_batch([(jpeg(320, 240), "a"), (jpeg(320, 240), "b")])
+        for item in out["items"]:
+            self.assertEqual([f.get("name") for f in item["faces"]], [None, "Ben Beta"])
 
 
 class ErrorTests(LookCase):

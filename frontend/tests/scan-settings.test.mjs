@@ -1,3 +1,4 @@
+// Tests for scan settings defaults, ranges and the serial scan loop.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULT_SCAN_SETTINGS, scanSettingsError, freezeScanSettings, nextScanStart, runSerialScans } from "../src/api/scanSettings.ts";

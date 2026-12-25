@@ -1,3 +1,4 @@
+// Shared cache behind useCachedGet; cleared after changes and on logout.
 type Entry = { data: unknown };
 
 export const cachedGetEntries = new Map<string, Entry>();

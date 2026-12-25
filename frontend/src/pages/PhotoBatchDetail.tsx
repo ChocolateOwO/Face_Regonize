@@ -1,3 +1,4 @@
+// Event Photo batch page: progress, photos, faces, retention, download and Drive.
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiDelete, apiGet, apiPostJson, apiPutJson, fileUrl, ApiError } from "../api/client";

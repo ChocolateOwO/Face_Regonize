@@ -1,3 +1,4 @@
+// Uploaded recognition photos list.
 import { useEffect, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { apiDelete, apiGet, apiPostJson, fileUrl } from "../api/client";

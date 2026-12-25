@@ -25,6 +25,7 @@ WHAT IS DELIBERATELY NOT HERE
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -62,6 +63,7 @@ from app.models.models import (
     User,
 )
 from app.services import events_feed, node_registry, presence_service, storage_service
+from app.services.consent_mask import declined_ids, declined_participant_ids
 from app.services.person_address import call_as_for
 
 logger = logging.getLogger(__name__)
@@ -409,6 +411,12 @@ def node_present(node_id: str, seconds: int = presence_service.DEFAULT_WINDOW_SE
     box and confidence of their most recent sighting.
     """
     result = presence_service.present(node_id, seconds)
+    if is_machine(user) and result["people"]:
+        declined = declined_ids(session, (p["person_id"] for p in result["people"]))
+        # unknown_now describes the newest observation only, not the whole window.
+        result["unknown_now"] += sum(1 for p in result["people"]
+                                     if p["person_id"] in declined and p["last_seen"] == result["observed_at"])
+        result["people"] = [p for p in result["people"] if p["person_id"] not in declined]
     addresses = call_as_for(session, (p["person_id"] for p in result["people"]))
     for person in result["people"]:
         person["call_as"] = addresses.get(person.pop("person_id"))
@@ -609,6 +617,16 @@ async def signal(websocket: WebSocket, room: str, token: str | None = None):
         _signal_hub.leave(room, websocket)
 
 
+def _is_declined_event(item: dict) -> bool:
+    """A matched event about a participant who declined (presence events carry
+    no identity)."""
+    participant_id = item.get("participant_id")
+    if not participant_id:
+        return False
+    with Session(db_engine) as session:
+        return participant_id in declined_participant_ids(session)
+
+
 @router.websocket("/events-feed")
 async def events_feed_ws(websocket: WebSocket, token: str | None = None, include: str | None = None):
     """Push channel for the CCTV page's global Recent Detections (§44) — a
@@ -622,11 +640,14 @@ async def events_feed_ws(websocket: WebSocket, token: str | None = None, include
     if not _ws_user(token, allow_machine=True):
         await websocket.close(code=4401)
         return
+    machine = not _ws_user(token)  # valid, but only let in because machines are
     await websocket.accept()
     queue = events_feed.subscribe(presence="presence" in (include or "").split(","))
     try:
         while True:
             item = await queue.get()
+            if machine and await asyncio.to_thread(_is_declined_event, item):
+                continue
             await websocket.send_text(json.dumps(item))
     except WebSocketDisconnect:
         pass

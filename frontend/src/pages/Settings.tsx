@@ -1,3 +1,4 @@
+// Settings page: threshold, retention default, cameras and updates.
 import { useEffect, useState } from "react";
 import { apiGet, apiPostJson, apiPutJson } from "../api/client";
 import { listCamerasWithPermission, type CameraDevice } from "../api/cameras";

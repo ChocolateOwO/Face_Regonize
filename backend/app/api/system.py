@@ -1,3 +1,5 @@
+"""System info (GPU, versions) and the default-credentials security status."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends

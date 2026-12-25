@@ -1,3 +1,4 @@
+// PDPA page: everyone's consent status, with filters and search.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Card, ConsentBadge, ConsentSourceLabel, EmptyState, Input, PageHeader, Pagination, Spinner, Tabs } from "../components/ui";

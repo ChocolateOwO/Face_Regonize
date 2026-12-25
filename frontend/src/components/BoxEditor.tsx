@@ -1,3 +1,4 @@
+// Draw and correct face boxes on an Event Photo.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiPutJson, fileUrl, ApiError } from "../api/client";

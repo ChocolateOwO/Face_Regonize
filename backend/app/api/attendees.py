@@ -1,3 +1,5 @@
+"""Attendee list: participants with their check-in summary, paged."""
+
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends

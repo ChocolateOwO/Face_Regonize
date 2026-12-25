@@ -1,3 +1,5 @@
+"""Event Photo batches: create, upload, process, retention, download and Drive upload."""
+
 from __future__ import annotations
 
 import base64

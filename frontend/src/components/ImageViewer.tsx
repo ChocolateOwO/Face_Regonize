@@ -1,3 +1,4 @@
+// Full-size photo viewer with zoom and pan.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fileUrl } from "../api/client";
 import { type View, zoomAt } from "../lib/boxGeometry";

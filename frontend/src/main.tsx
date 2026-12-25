@@ -1,3 +1,4 @@
+// Browser entry: installs camera turn and Hub camera hooks, then renders App.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";

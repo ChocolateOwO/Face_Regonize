@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -22,6 +23,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi import HTTPException, UploadFile
+from sqlmodel import SQLModel, create_engine
 
 from app.api import look as look_api
 from app.face_recognition import engine
@@ -517,7 +519,15 @@ class LookApiTests(EngineState):
                     self.concurrent -= 1
             return list(self.faces)
 
+        # The consent check reads the database; keep this test off the real one.
+        db_dir = tempfile.TemporaryDirectory(prefix="reconize-lanes-db-")
+        self.addCleanup(db_dir.cleanup)
+        db = create_engine(f"sqlite:///{Path(db_dir.name) / 'consent.db'}")
+        self.addCleanup(db.dispose)
+        SQLModel.metadata.create_all(db)
+
         for target, name, value in [
+            (look_service, "db_engine", db),
             (look_service, "recognition_index", self.index),
             (look_service.engine, "is_ready", lambda: True),
             (look_service.engine, "detect_faces", fake_detect),

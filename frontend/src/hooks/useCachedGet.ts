@@ -1,3 +1,4 @@
+// GET with a per-user cache, so returning to a page shows data at once and refreshes.
 import { useCallback, useEffect, useState } from "react";
 import { apiGet } from "../api/client";
 import { cachedGetEntries, cachedGetInFlight } from "./cachedGetStore";

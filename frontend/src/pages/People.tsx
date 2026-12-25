@@ -1,3 +1,4 @@
+// Participants list: search, add with a photo, delete.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiDelete, apiGet, apiPostForm, ApiError, fileUrl } from "../api/client";

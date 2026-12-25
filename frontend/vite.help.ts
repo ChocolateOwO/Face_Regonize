@@ -1,3 +1,4 @@
+// Vite plugin that copies the Help pages (help/) into the build.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

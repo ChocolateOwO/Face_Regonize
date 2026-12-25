@@ -1,3 +1,4 @@
+// Download ZIP button for an Event Photo batch (streams to disk when the browser can).
 import { useState } from "react";
 import { API_BASE, ApiError } from "../api/client";
 import { type ExportSelectionValue, selectionIsEmpty, selectionQuery } from "./ExportSelectionPanel";

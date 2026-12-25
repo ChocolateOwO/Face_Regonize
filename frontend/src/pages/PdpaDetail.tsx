@@ -1,3 +1,4 @@
+// Old /pdpa/:id address; redirects to the participant page.
 import { Navigate, useParams } from "react-router-dom";
 
 /** `/pdpa/:id` used to be a second detail page for the same person, showing

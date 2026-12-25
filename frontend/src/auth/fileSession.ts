@@ -1,3 +1,4 @@
+// Keeps the file-read cookie so plain <img> tags can load stored images.
 import { API_BASE, apiPostJson } from "../api/client";
 
 // Stored images (/api/files/...) are shown with plain <img>/<a> tags, which
