@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, useLayoutEffect } from "react";
+import { FOLLOW_WIDTH, follow, makePatch, toGray, type Gray, type Patch } from "../faceFollow";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiPostForm, apiPostJson, apiPutJson } from "../api/client";
 import {
@@ -127,6 +128,24 @@ type FaceDevice = { choice: string; running: string; options: { id: string; labe
 // real one. Only this name is ever used as a stand-in, never another camera.
 const SHARED_CAMERA = /^Unity Video Capture/i;
 
+/** The Mice Hub's own stream of the camera the browser could not open: the camera's
+ * full picture, not the Hub's smaller virtual camera. Null when there is none. */
+async function openHubTwin(deviceId: string | null): Promise<MediaStream | null> {
+  try {
+    const local = await listCameras();
+    const target = local.find((c) => (deviceId ? c.deviceId === deviceId : !SHARED_CAMERA.test(c.label)));
+    let hub = await fetchHubCameras(apiGet);
+    for (let i = 0; hub.pending && i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 1000)); // the backend is still asking the Hub
+      hub = await fetchHubCameras(apiGet);
+    }
+    const twin = target && hubTwin(target, [...local, ...hub.devices], window.location.hostname);
+    return twin ? (await openHubCamera(hubDevOf(twin.deviceId), { fps: 30 })).stream : null;
+  } catch {
+    return null; // no Hub, or no picture from it: the virtual camera still works
+  }
+}
+
 /** Open the chosen camera; if another program holds it, open the shared picture. */
 async function openStationCamera(deviceId: string | null): Promise<{ stream: MediaStream; shared: string }> {
   try {
@@ -136,6 +155,8 @@ async function openStationCamera(deviceId: string | null): Promise<{ stream: Med
     return { stream, shared: "" };
   } catch (err) {
     if (!(err instanceof DOMException && err.name === "NotReadableError")) throw err;
+    const full = await openHubTwin(deviceId);
+    if (full) return { stream: full, shared: "full picture from the Mice Hub" };
     const stand = (await listCameras()).find((c) => SHARED_CAMERA.test(c.label));
     if (!stand) throw err;
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -1862,6 +1883,8 @@ interface Box {
   known: boolean;
   seen: number; // last scan that found this face
   named: number; // last scan that itself said the registered name
+  patch?: Patch; // how the face looked in that scan's picture
+  off?: [number, number]; // how far it has moved since, in grey-picture pixels
 }
 
 const BOX_HOLD_MS = 700; // a face the detector misses keeps its box this long
@@ -1919,9 +1942,11 @@ function SingleCameraStation({
   const [cctvStatus, setCctvStatus] = useState<"idle" | "publishing" | "error">("idle");
   const [stays, setStays] = useState<Stay[]>([]);
   // Every face of the last scan, drawn over the picture.
-  const [seen, setSeen] = useState<{ w: number; h: number; faces: { bbox: number[]; label: string; known: boolean }[] } | null>(null);
+  const [seen, setSeen] = useState<{ w: number; h: number; faces: Box[] } | null>(null);
   const [facesLastSeen, setFacesLastSeen] = useState(0);
   const boxesRef = useRef<Box[]>([]);
+  const overlayRef = useRef<SVGSVGElement>(null);
+  const followCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [light, setLight] = useState(() => localStorage.getItem("cctvBoxRate") === "light");
   const lightRef = useRef(light);
   lightRef.current = light;
@@ -1945,6 +1970,13 @@ function SingleCameraStation({
   }
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [large, setLarge] = useState(false);
+  useEffect(() => {
+    const changed = () => setLarge(document.fullscreenElement === viewRef.current);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
   const streamRef = useRef<MediaStream | null>(null);
   const activeRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -2025,13 +2057,58 @@ function SingleCameraStation({
     heartbeatTimerRef.current = window.setInterval(tick, HEARTBEAT_MS);
   }
 
-  function captureBlob(): Promise<Blob | null> {
+  // The small grey copy of a picture that the boxes are followed in.
+  function grayPicture(source: HTMLVideoElement | HTMLCanvasElement, w: number, h: number): Gray | null {
+    const canvas = (followCanvasRef.current ??= document.createElement("canvas"));
+    const gw = FOLLOW_WIDTH, gh = Math.round((FOLLOW_WIDTH * h) / w);
+    if (canvas.width !== gw || canvas.height !== gh) { canvas.width = gw; canvas.height = gh; }
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(source, 0, 0, gw, gh);
+    return toGray(context.getImageData(0, 0, gw, gh).data, gw, gh);
+  }
+
+  // Moves every drawn box to where its face is in the picture on screen now.
+  function followFaces() {
+    const video = videoRef.current, overlay = overlayRef.current;
+    if (!video || !overlay || video.videoWidth === 0) return;
+    const gray = grayPicture(video, video.videoWidth, video.videoHeight);
+    if (!gray) return;
+    const scale = overlay.viewBox.baseVal.width / gray.w;
+    overlay.querySelectorAll("g").forEach((group, i) => {
+      const box = boxesRef.current[i];
+      if (!box?.patch) return;
+      box.off = follow(gray, box.patch, box.off ?? [0, 0]);
+      // the preview is mirrored, so left and right swap
+      group.setAttribute("transform", `translate(${-box.off[0] * scale} ${box.off[1] * scale})`);
+    });
+  }
+
+  // Before the browser paints new boxes, and then with every picture it shows.
+  useLayoutEffect(followFaces);
+  useEffect(() => {
+    if (cameraState !== "on") return;
+    let frame = requestAnimationFrame(function tick() {
+      followFaces();
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraState]);
+
+  // Recognition shrinks pictures anyway: a wider one only makes every scan slower.
+  const SCAN_WIDTH = 1280;
+
+  // `picture` receives the grey copy of exactly the frame that is sent.
+  function captureBlob(picture: (size: { w: number; h: number }, gray: Gray | null, scale: number) => void): Promise<Blob | null> {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) return Promise.resolve(null);
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d")?.drawImage(video, 0, 0);
+    canvas.width = Math.min(video.videoWidth, SCAN_WIDTH);
+    canvas.height = Math.round((canvas.width * video.videoHeight) / video.videoWidth);
+    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const gray = grayPicture(canvas, canvas.width, canvas.height);
+    picture({ w: canvas.width, h: canvas.height }, gray, gray ? canvas.width / gray.w : 1);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
   }
 
@@ -2051,7 +2128,8 @@ function SingleCameraStation({
   }
 
   async function scanOnce(save: boolean) {
-    const blob = await captureBlob();
+    let sent: Gray | null = null, scale = 1, size = { w: 0, h: 0 };
+    const blob = await captureBlob((z, gray, s) => { size = z; sent = gray; scale = s; });
     if (!blob) return;
     try {
       const form = new FormData();
@@ -2064,10 +2142,16 @@ function SingleCameraStation({
       const video = videoRef.current;
       const now = Date.now();
       const boxes = holdBoxes(boxesRef.current, data.results ?? [], now);
+      for (const box of boxes) {
+        const picture = sent as Gray | null;
+        if (box.seen !== now || !picture) continue;
+        box.patch = makePatch(picture, box.bbox.map((n) => n / scale));
+        box.off = [0, 0]; // this box is where the face was in that picture
+      }
       boxesRef.current = boxes;
       if (video && activeRef.current) {
         setSeen({
-          w: video.videoWidth, h: video.videoHeight,
+          ...size, // the boxes are measured in the picture that was sent
           faces: boxes,
         });
       }
@@ -2242,11 +2326,12 @@ function SingleCameraStation({
       )}
 
       <div className="grid lg:grid-cols-[1fr_320px] gap-4">
-        <Card className="relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0">
+        <div ref={viewRef} className={large ? "bg-black flex items-center justify-center" : "min-w-0"}>
+        <Card className={`relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0 w-full ${large ? "max-w-[calc(100vh*16/9)] border-0 rounded-none" : ""}`}>
           {/* inset-0 like the face boxes: inside the card's padding the picture is smaller than the overlay */}
           <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-contain" style={{ transform: "scaleX(-1)" }} />
           {cameraState === "on" && seen && (
-            <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
+            <svg ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
               {seen.faces.map((face, i) => {
                 const [x1, y1, x2, y2] = face.bbox;
                 const left = seen.w - x2; // the preview is mirrored
@@ -2286,10 +2371,14 @@ function SingleCameraStation({
                   <Button variant="danger" onClick={stopRecording}>Stop Recording</Button>
                 )}
                 <Button variant="secondary" onClick={stopEverything}>Stop Camera</Button>
+                <Button variant="secondary" onClick={() => void (large ? document.exitFullscreen() : viewRef.current?.requestFullscreen())}>
+                  {large ? "Close large view" : "Enlarge"}
+                </Button>
               </div>
             </>
           )}
         </Card>
+        </div>
 
         <div className="flex flex-col gap-3">
           <Card>

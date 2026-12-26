@@ -216,6 +216,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_look_codenames.py` - A camera that posts to /api/look feeds codenames, the point's counts and the who-is-playing list.  [LookCodenameTests]
 - `test_machine_role.py` - Phase 3 — machine account (robot): deny by default, explicit allowlist.  [RouteTableTests, MachineCase, DependencyTests, AllowlistBehaviourTests, WebSocketAuthTests, ScriptTests]
 - `test_mask_style_options.py` - Phase D2 — privacy mask styles: built-in emoji, validated custom PNG, and  [BuiltinEmojiTests, UploadValidationTests, CompositingTests, RenderTests, CreateBatchTests, ApiWiringTests]
+- `test_match_one_each.py` - One picture, one person per face.
 - `test_migration_004.py` - Phase 0 — migration 004 (workflow-axis columns), restored verbatim from  [Migration004ColumnsAndBackfillTests, Migration004RunnerIntegrationTests]
 - `test_migration_006.py` - Phase E1 — migration 006 (review persistence) + the two new review tables.  [Migration006ColumnTests, Migration006RunnerTests, ReviewTableShapeTests]
 - `test_participant_consent_page.py` - People + PDPA are one participant page now.  [ConsentStatusShapeTests, RouteContractTests]
@@ -310,6 +311,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 
 ## frontend/src/
 
+- `faceFollow.ts` - Keeps a face box on its face while the video moves on.
 - `hubCamera.ts` - * Opened from another device on the network (a TV, a tablet): use the camera of
 - `hubStream.ts` - * Mice Hub cameras as CCTV camera sources.
 - `language.ts` - * Language handoff from the Mice Hub: every link the Hub opens carries
@@ -359,6 +361,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `always-on-scan-settings.test.mjs` - Component behavior under fake media/API/hooks. No browser, real camera or DB.
 - `call-as-editor.test.mjs` - CallAsEditor: real component render with fake React hooks and fake API.
 - `drive-video-batch.test.mjs` - Real TSX controls with fake hooks and authenticated Drive metadata. No Google.
+- `face-follow.test.mjs` - A face box must move with its own face.
 - `file-session.test.mjs` - File-read cookie: requested once per page load before protected pages
 - `hub-stream.test.mjs` - Mice Hub cameras in the CCTV station (src/hubStream.ts): MJPEG parsing,
 - `language-mobile.test.mjs` - ?lang handoff from the Mice Hub, the route-not-found page, and the phone
