@@ -107,7 +107,12 @@ export default function PersonDetail() {
       !confirm(`Are you sure you want to delete ${data.first_name} ${data.last_name}? This data will be gone forever and cannot be recovered.`)
     )
       return;
-    await apiDelete(`/api/people/${data.id}`);
+    try {
+      await apiDelete(`/api/people/${data.id}`);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Delete failed.");
+      return;
+    }
     navigate("/people");
   }
 

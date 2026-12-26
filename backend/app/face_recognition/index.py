@@ -39,6 +39,8 @@ class RecognitionIndex:
         self._participant_ids: list[str] = []
         self._matrix: np.ndarray = np.zeros((0, 512), dtype=np.float32)
         self._version: int = 0
+        # {member person_id: primary person_id}, set by an admin ("same person").
+        self._links: dict[str, str] = {}
 
     def rebuild(self, people: Iterable) -> None:
         people = list(people)
@@ -94,6 +96,11 @@ class RecognitionIndex:
                 self._matrix = np.delete(self._matrix, i, axis=0)
                 self._version += 1
 
+    def set_links(self, links: dict[str, str]) -> None:
+        with self._lock:
+            self._links = dict(links)
+            self._version += 1
+
     def version(self) -> int:
         with self._lock:
             return self._version
@@ -105,14 +112,16 @@ class RecognitionIndex:
         anything else Person carries - a node's cache is deliberately narrower
         than the database (see api/nodes.py's recognition-index endpoint)."""
         with self._lock:
-            return [
-                {
-                    "participant_id": self._participant_ids[i],
-                    "name": self._full_names[i] or self._first_names[i] or "",
+            row_of = {pid: i for i, pid in enumerate(self._ids)}
+            out = []
+            for i, person_id in enumerate(self._ids):
+                shown = row_of.get(self._links.get(person_id), i)
+                out.append({
+                    "participant_id": self._participant_ids[shown],
+                    "name": self._full_names[shown] or self._first_names[shown] or "",
                     "embedding": self._matrix[i].tolist(),
-                }
-                for i in range(len(self._ids))
-            ]
+                })
+            return out
 
     def match_batch(self, embeddings: np.ndarray, threshold: float) -> list[MatchResult]:
         """embeddings: (K, 512) L2-normalized rows, one per detected face.
@@ -126,6 +135,7 @@ class RecognitionIndex:
             ids, firsts, fulls, participant_ids, matrix = (
                 self._ids, self._first_names, self._full_names, self._participant_ids, self._matrix
             )
+            links = self._links
 
         if matrix.shape[0] == 0 or embeddings.shape[0] == 0:
             return [MatchResult(None, None, None, None, -1.0) for _ in range(embeddings.shape[0])]
@@ -136,6 +146,9 @@ class RecognitionIndex:
             best_i = int(np.argmax(row))
             best_score = float(row[best_i])
             if best_score >= threshold:
+                primary = links.get(ids[best_i])
+                if primary in ids:  # linked records answer as the primary
+                    best_i = ids.index(primary)
                 results.append(MatchResult(ids[best_i], firsts[best_i], fulls[best_i], participant_ids[best_i], best_score))
             else:
                 results.append(MatchResult(None, None, None, None, best_score))

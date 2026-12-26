@@ -30,6 +30,7 @@ from dataclasses import dataclass
 import numpy as np
 from sqlmodel import Session, select
 
+from app.services import person_links
 from app.models.identity_models import EventIdentitySample
 from app.models.models import Person
 
@@ -122,6 +123,9 @@ class EventIdentityGallery:
                 vectors.append(vector)
                 person_ids.append(sample.person_id)
                 qualities.append(float(sample.quality_score) if sample.quality_score else 0.5)
+
+        links = person_links.links(session)  # same person = one identity
+        person_ids = [links.get(p, p) for p in person_ids]
 
         matrix = np.stack(vectors) if vectors else np.zeros((0, 512), dtype=np.float32)
         with self._lock:
