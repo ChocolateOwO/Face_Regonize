@@ -81,9 +81,10 @@
   ".agents/skills/webapp-design/references/components.md": "dcdadd2fbdbc161377bffb668f6688280110963b",
   ".agents/skills/webapp-design/references/patterns.md": "367bdd88c0a2518070f8fe2aa5389f1dd2a24c09",
   ".agents/skills/webapp-design/references/tokens.md": "631e4a3961a0b9f51f4bce40cbb7a643db0ebc09",
+  "CLAUDE.md": "d2031be3da1841ad204f20001e3c576007bd3e39",
   "GEMINI.md": "22779435033fecafbfca5c8be3570df8a0251154",
-  "MICE_AI_RULES.md": "23d65d91d2f9243b220c98e1628c61fadfdf5418"
+  "MICE_AI_RULES.md": "f1ab6d874097741321c0d62b128589fb75710bde"
  },
- "from": "a11fea04febb1b349771f1eb1a3fdea4cfbc9f12",
+ "from": "078052cafd9b9571c363eedc0f88d20943e081f8",
  "kept": []
 }
