@@ -150,12 +150,12 @@ class NoPersistTests(PersistCase):
             out, tasks = call(persist=False, activity_id=None)
             self.assert_nothing_kept(tasks)
             self.assertIs(out["persisted"], False)
-            self.assertEqual((out["faces_total"], out["faces_matched"], out["faces_unknown"]), (4, 3, 1))
+            self.assertEqual((out["faces_total"], out["faces_matched"], out["faces_unknown"]), (4, 2, 2))  # one picture: Ann names one face only
             statuses = [r["status"] for r in out["results"]]
-            self.assertEqual(statuses, ["matched", "unknown", "matched", "matched"])
+            self.assertEqual(statuses, ["matched", "unknown", "matched", "unknown"])
             matched = [r for r in out["results"] if r["status"] == "matched"]
             self.assertEqual({r["checkin_status"] for r in matched}, {"not_recorded"})
-            self.assertEqual([r["first_name"] for r in matched], ["Ann", "Ben", "Ann"])
+            self.assertEqual([r["first_name"] for r in matched], ["Ann", "Ben"])
             self.assertEqual(matched[0]["name"], "Ann Alpha")
             self.assertNotIn("person_id", out["results"][1])
 

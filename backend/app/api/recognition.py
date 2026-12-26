@@ -262,7 +262,7 @@ def run_recognition(
     threshold = settings_cache.get_threshold_for(feed_node_id)
     if faces:
         embeddings = np.stack([f.embedding for f in faces])
-        matches = recognition_index.match_batch(embeddings, threshold)
+        matches = recognition_index.match_batch(embeddings, threshold, one_each=True)
     else:
         matches = []
     t_match = time.perf_counter()
@@ -270,7 +270,7 @@ def run_recognition(
     # Check-in status is decided here, against the real Attendance table, not
     # from any frontend/session state — so it survives page reloads, camera
     # restarts, and multiple kiosks pointed at the same backend. Each unique
-    # matched person is looked up once even if they appear twice in one frame.
+    # matched person is looked up once (one_each: a person names one face).
     # This is the one intentional DB read on the hot path — a single indexed
     # point lookup per unique matched person (usually 0-3 per frame).
     # Which activity this scan checks people into. Resolved once per request

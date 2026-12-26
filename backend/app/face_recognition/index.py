@@ -123,13 +123,18 @@ class RecognitionIndex:
             return [False] * len(embeddings)
         return [bool(best >= floor) for best in (embeddings @ matrix[rows].T).max(axis=1)]
 
-    def match_batch(self, embeddings: np.ndarray, threshold: float) -> list[MatchResult]:
+    def match_batch(self, embeddings: np.ndarray, threshold: float, one_each: bool = False) -> list[MatchResult]:
         """embeddings: (K, 512) L2-normalized rows, one per detected face.
         Returns one MatchResult per row — person_id is None when the best
         score is below threshold. A single matrix multiply compares every
         face against every registered person at once (vectorized batch
         comparison), so this scales to hundreds of participants cheaply
         regardless of how many faces (K) are in the frame.
+
+        one_each: the faces come from ONE picture, so a person names one face
+        at most. The strongest face/person pair wins, both leave the table,
+        and the rest is compared again; a face left over is unknown or the
+        next person above the threshold.
         """
         with self._lock:
             ids, firsts, fulls, participant_ids, matrix = (
@@ -140,6 +145,17 @@ class RecognitionIndex:
             return [MatchResult(None, None, None, None, -1.0) for _ in range(embeddings.shape[0])]
 
         sims = embeddings @ matrix.T  # (K, N)
+        if one_each and len(sims) > 1:
+            left = sims.copy()
+            results = [MatchResult(None, None, None, None, float(row.max())) for row in sims]
+            for _ in range(min(left.shape)):
+                k, i = np.unravel_index(int(np.argmax(left)), left.shape)
+                if left[k, i] < threshold:
+                    break
+                results[k] = MatchResult(ids[i], firsts[i], fulls[i], participant_ids[i], float(left[k, i]))
+                left[k, :] = -np.inf
+                left[:, i] = -np.inf
+            return results
         results = []
         for row in sims:
             best_i = int(np.argmax(row))

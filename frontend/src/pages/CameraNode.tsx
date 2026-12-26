@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, useLayoutEffect } from "react";
+import { FOLLOW_WIDTH, follow, makePatch, toGray, type Gray, type Patch } from "../faceFollow";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiPostForm, apiPostJson, apiPutJson } from "../api/client";
 import {
@@ -1862,6 +1863,8 @@ interface Box {
   known: boolean;
   seen: number; // last scan that found this face
   named: number; // last scan that itself said the registered name
+  patch?: Patch; // how the face looked in that scan's picture
+  off?: [number, number]; // how far it has moved since, in grey-picture pixels
 }
 
 const BOX_HOLD_MS = 700; // a face the detector misses keeps its box this long
@@ -1919,9 +1922,11 @@ function SingleCameraStation({
   const [cctvStatus, setCctvStatus] = useState<"idle" | "publishing" | "error">("idle");
   const [stays, setStays] = useState<Stay[]>([]);
   // Every face of the last scan, drawn over the picture.
-  const [seen, setSeen] = useState<{ w: number; h: number; faces: { bbox: number[]; label: string; known: boolean }[] } | null>(null);
+  const [seen, setSeen] = useState<{ w: number; h: number; faces: Box[] } | null>(null);
   const [facesLastSeen, setFacesLastSeen] = useState(0);
   const boxesRef = useRef<Box[]>([]);
+  const overlayRef = useRef<SVGSVGElement>(null);
+  const followCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [light, setLight] = useState(() => localStorage.getItem("cctvBoxRate") === "light");
   const lightRef = useRef(light);
   lightRef.current = light;
@@ -2025,13 +2030,55 @@ function SingleCameraStation({
     heartbeatTimerRef.current = window.setInterval(tick, HEARTBEAT_MS);
   }
 
-  function captureBlob(): Promise<Blob | null> {
+  // The small grey copy of a picture that the boxes are followed in.
+  function grayPicture(source: HTMLVideoElement | HTMLCanvasElement, w: number, h: number): Gray | null {
+    const canvas = (followCanvasRef.current ??= document.createElement("canvas"));
+    const gw = FOLLOW_WIDTH, gh = Math.round((FOLLOW_WIDTH * h) / w);
+    if (canvas.width !== gw || canvas.height !== gh) { canvas.width = gw; canvas.height = gh; }
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(source, 0, 0, gw, gh);
+    return toGray(context.getImageData(0, 0, gw, gh).data, gw, gh);
+  }
+
+  // Moves every drawn box to where its face is in the picture on screen now.
+  function followFaces() {
+    const video = videoRef.current, overlay = overlayRef.current;
+    if (!video || !overlay || video.videoWidth === 0) return;
+    const gray = grayPicture(video, video.videoWidth, video.videoHeight);
+    if (!gray) return;
+    const scale = video.videoWidth / gray.w;
+    overlay.querySelectorAll("g").forEach((group, i) => {
+      const box = boxesRef.current[i];
+      if (!box?.patch) return;
+      box.off = follow(gray, box.patch, box.off ?? [0, 0]);
+      // the preview is mirrored, so left and right swap
+      group.setAttribute("transform", `translate(${-box.off[0] * scale} ${box.off[1] * scale})`);
+    });
+  }
+
+  // Before the browser paints new boxes, and then with every picture it shows.
+  useLayoutEffect(followFaces);
+  useEffect(() => {
+    if (cameraState !== "on") return;
+    let frame = requestAnimationFrame(function tick() {
+      followFaces();
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraState]);
+
+  // `picture` receives the grey copy of exactly the frame that is sent.
+  function captureBlob(picture: (gray: Gray | null, scale: number) => void): Promise<Blob | null> {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) return Promise.resolve(null);
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext("2d")?.drawImage(video, 0, 0);
+    const gray = grayPicture(canvas, canvas.width, canvas.height);
+    picture(gray, gray ? canvas.width / gray.w : 1);
     return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
   }
 
@@ -2051,7 +2098,8 @@ function SingleCameraStation({
   }
 
   async function scanOnce(save: boolean) {
-    const blob = await captureBlob();
+    let sent: Gray | null = null, scale = 1;
+    const blob = await captureBlob((gray, s) => { sent = gray; scale = s; });
     if (!blob) return;
     try {
       const form = new FormData();
@@ -2064,6 +2112,12 @@ function SingleCameraStation({
       const video = videoRef.current;
       const now = Date.now();
       const boxes = holdBoxes(boxesRef.current, data.results ?? [], now);
+      for (const box of boxes) {
+        const picture = sent as Gray | null;
+        if (box.seen !== now || !picture) continue;
+        box.patch = makePatch(picture, box.bbox.map((n) => n / scale));
+        box.off = [0, 0]; // this box is where the face was in that picture
+      }
       boxesRef.current = boxes;
       if (video && activeRef.current) {
         setSeen({
@@ -2246,7 +2300,7 @@ function SingleCameraStation({
           {/* inset-0 like the face boxes: inside the card's padding the picture is smaller than the overlay */}
           <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-contain" style={{ transform: "scaleX(-1)" }} />
           {cameraState === "on" && seen && (
-            <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
+            <svg ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
               {seen.faces.map((face, i) => {
                 const [x1, y1, x2, y2] = face.bbox;
                 const left = seen.w - x2; // the preview is mirrored
