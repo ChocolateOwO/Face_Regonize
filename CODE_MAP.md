@@ -141,6 +141,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `scan_settings.py` - Validated per-run scan controls. No persistence or recognition configuration changes.  [ScanSettings]
 - `security_defaults.py` - Is this install still using the public default credentials?
 - `settings_cache.py` - In-memory cache for settings read on the hot recognition path.  [OverrideError]
+- `sheet_autosync.py` - Realtime Google Sheet sync: while on, re-reads one sheet and imports what changed.  [check_once, loop]
 - `storage_service.py` - Image decode (incl. HEIC) and saving/reading files under the storage folder.
 - `system_info.py` - Collects OS, CPU, RAM, GPU and library versions for the System info page.
 - `update_service.py` - Application update: detection, preflight, and initiation.  [UpdateError]

@@ -33,7 +33,7 @@ from app.database.db import engine, init_db
 from app.face_recognition.engine import get_face_app, init_hybrid, init_live_lane
 from app.face_recognition.index import recognition_index
 from app.models.models import Person, User
-from app.services import maintenance, settings_cache
+from app.services import maintenance, settings_cache, sheet_autosync
 from app.services.photo_processing_service import run_retention_cleanup
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
@@ -185,6 +185,7 @@ async def on_startup() -> None:
 
     asyncio.create_task(_retention_loop())
     asyncio.create_task(_update_check_loop())
+    asyncio.create_task(sheet_autosync.loop())
     from app.services.video_scheduler import launch
     launch()
 
