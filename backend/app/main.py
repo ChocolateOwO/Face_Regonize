@@ -16,7 +16,7 @@ from sqlmodel import Session, select
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from app.api import activities, admin, network as network_api, nodes as nodes_api, attendees, auth, export, files, history, identity_candidates, imports, pdpa, people, photo_batches, recognition, reports, settings_routes, system, update_routes, uploads
+from app.api import activities, admin, network as network_api, nodes as nodes_api, attendees, auth, duplicates, export, files, history, identity_candidates, imports, pdpa, people, photo_batches, recognition, reports, settings_routes, system, update_routes, uploads
 from app.api import local_video_experiment, local_video_drive, scan_settings
 from app.api import hub_cameras as hub_cameras_api
 from app.api import look as look_api
@@ -33,7 +33,7 @@ from app.database.db import engine, init_db
 from app.face_recognition.engine import get_face_app, init_hybrid, init_live_lane
 from app.face_recognition.index import recognition_index
 from app.models.models import Person, User
-from app.services import maintenance, settings_cache, sheet_autosync
+from app.services import maintenance, person_links, settings_cache, sheet_autosync
 from app.services.photo_processing_service import run_retention_cleanup
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
@@ -164,6 +164,7 @@ async def on_startup() -> None:
 
     with Session(engine) as session:
         recognition_index.rebuild(session.exec(select(Person)).all())
+        recognition_index.set_links(person_links.links(session))
         settings_cache.load_from_db(session)
 
     logger.info(
@@ -219,6 +220,7 @@ app.include_router(photo_batches.cleanup_router)
 app.include_router(update_routes.router)
 app.include_router(hub_cameras_api.router)  # Mice Hub camera relay (MICE_HUB_URL)
 app.include_router(identity_candidates.router)  # Phase F1 — backfill controls, counts only
+app.include_router(duplicates.router)
 app.include_router(local_video_drive.router)
 app.include_router(local_video_experiment.router)
 app.include_router(scan_settings.router)

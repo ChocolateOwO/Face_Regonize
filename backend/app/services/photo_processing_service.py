@@ -43,6 +43,7 @@ import cv2
 import numpy as np
 from sqlmodel import Session, select
 
+from app.services.consent_mask import declined_ids
 from app.config import PHOTO_BATCHES_DIR, STORAGE_PATH
 from app.database.db import engine
 from app.services.event_photo_detection_service import detect_event_faces as detect_faces
@@ -569,6 +570,8 @@ def _consent_status(session: Session, person_id: str) -> str:
     record = session.exec(
         select(ConsentRecord).where(ConsentRecord.person_id == person_id).order_by(ConsentRecord.recorded_at.desc()).limit(1)
     ).first()
+    if person_id in declined_ids(session, [person_id]):
+        return "declined"  # also covers a linked record of the same person
     return record.choice if record else "pending"
 
 

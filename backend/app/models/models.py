@@ -53,6 +53,26 @@ class Person(SQLModel, table=True):
                             sa_column=Column(JSON, nullable=False, server_default=text("'[]'")))
 
 
+class PersonLink(SQLModel, table=True):
+    """An admin said this record is the same human as `primary_id`. Both rows
+    are kept; scans answer with the primary. Deleting the row undoes it."""
+
+    person_id: str = Field(primary_key=True)
+    primary_id: str = Field(index=True)
+    created_by: Optional[str] = None
+    created_at: datetime = Field(default_factory=datetime.now)
+
+
+class PersonNotSame(SQLModel, table=True):
+    """An admin said two look-alike records are different humans; never ask
+    again. Ids are stored in sorted order."""
+
+    a_id: str = Field(primary_key=True)
+    b_id: str = Field(primary_key=True)
+    created_by: Optional[str] = None
+    created_at: datetime = Field(default_factory=datetime.now)
+
+
 class Upload(SQLModel, table=True):
     """An event photo submitted for recognition."""
 

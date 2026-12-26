@@ -6,19 +6,22 @@ from typing import Iterable
 from sqlmodel import Session, select
 
 from app.models.models import ConsentRecord, Person
+from app.services.person_links import group_ids
 
 
 def declined_ids(session: Session, person_ids: Iterable[str] | None = None) -> set[str]:
     """Person ids whose LATEST consent choice is "declined" (all of them when
-    person_ids is None)."""
+    person_ids is None). Records linked as the same person share a decline."""
     stmt = select(ConsentRecord.person_id, ConsentRecord.choice).order_by(ConsentRecord.recorded_at.asc())
     if person_ids is not None:
         ids = {p for p in person_ids if p}
         if not ids:
             return set()
+        ids = group_ids(session, ids)
         stmt = stmt.where(ConsentRecord.person_id.in_(ids))
     latest = dict(session.exec(stmt).all())  # ascending order: the last write wins
-    return {person_id for person_id, choice in latest.items() if choice == "declined"}
+    declined = {person_id for person_id, choice in latest.items() if choice == "declined"}
+    return group_ids(session, declined)
 
 
 def declined_participant_ids(session: Session) -> set[str]:

@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import String, cast, func, or_
 from sqlmodel import Session, select
 
+from app.services.person_links import group_ids
 from app.auth.deps import get_current_user, require_admin
 from app.database.db import get_session
 from app.face_recognition.engine import detect_faces
@@ -16,7 +17,7 @@ from app.face_recognition.enrollment import EnrollmentFaceError, select_primary_
 from app.face_recognition.index import recognition_index
 from app.services.index_sync import apply_index_change
 from app.services.import_service import bump_high_water_if_greater, next_auto_id_start
-from app.models.models import Attendance, ConsentRecord, FaceDetection, Person, User
+from app.models.models import PersonLink, PersonNotSame, Attendance, ConsentRecord, FaceDetection, Person, User
 from app.services import person_tags, storage_service
 from app.services.local_time import aware
 from app.services.person_address import CallAsError, normalize_call_as, normalize_language, normalize_title
@@ -332,7 +333,10 @@ def delete_all_people(session: Session = Depends(get_session), user: User = Depe
     identity_candidate_service.forget_person(session, None)
     for p in people:
         session.delete(p)
+    for row in [*session.exec(select(PersonLink)).all(), *session.exec(select(PersonNotSame)).all()]:
+        session.delete(row)
     session.commit()
+    recognition_index.set_links({})
 
     apply_index_change(session, lambda: recognition_index.rebuild([]), what="delete all participants")
     return {"deleted": count}
@@ -343,6 +347,12 @@ def delete_person(person_id: str, session: Session = Depends(get_session), user:
     p = session.get(Person, person_id)
     if not p:
         raise HTTPException(404, "Person not found")
+    if len(group_ids(session, [person_id])) > 1:
+        # Deleting one side would silently change who the other answers as
+        # (a hidden name could reappear, a decline could be lost).
+        raise HTTPException(409, "This person is linked to another record. Separate them on the People page first.")
+    for pair in session.exec(select(PersonNotSame).where(or_(PersonNotSame.a_id == person_id, PersonNotSame.b_id == person_id))).all():
+        session.delete(pair)
     session.exec(select(FaceDetection).where(FaceDetection.person_id == person_id))
     for a in session.exec(select(Attendance).where(Attendance.person_id == person_id)).all():
         session.delete(a)

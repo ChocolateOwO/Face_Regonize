@@ -15,6 +15,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `admin.py` - Admin data tools: row counts and clearing attendance or recognition history.
 - `attendees.py` - Attendee list: participants with their check-in summary, paged.
 - `auth.py` - Sign-in: issues the JWT and the file-read cookie for stored images.  [LoginRequest, LoginResponse]
+- `duplicates.py` - Admin review of look-alike records: same person, different people, undo.
 - `export.py` - CSV/Excel export of people, attendance and recognition history.
 - `files.py` - Serves stored images and files to signed-in users (token or file cookie).
 - `history.py` - Recognition history: list, filter and delete detections (seq cursor for the Hub).
@@ -130,6 +131,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `mask_style_service.py` - Phase D2 — privacy mask styles for declined participants.  [MaskError]
 - `node_registry.py` - Live presence for distributed camera nodes — Windows PC stations and
 - `person_address.py` - Person.call_as / title / language — how a voice client should address a  [CallAsError]
+- `person_links.py` - Admin decisions about look-alike records: "same person" links, "different people" pairs, pairs waiting for a decision.
 - `person_tags.py` - Person.tags — short lowercase labels such as "vip" or "staff" (robot hub F1).  [TagError]
 - `photo_batch_download_service.py` - Read-only export of completed local output; no Drive or processing calls.  [DownloadNotReady, TemporaryZipResponse]
 - `photo_processing_service.py` - Event photo processing pipeline.  [BatchBusy, ResumeRefused, _StagedItem, _StagedFirstSource]
@@ -229,6 +231,7 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `test_scan_settings.py` - Isolated validation/API and scheduler properties; no camera, DB or model.  [ScanSettingsTests]
 - `test_security_defaults.py` - Public default credentials are reported (log, admin-only endpoint), never  [SecurityDefaultsTests]
 - `test_stable_person_id.py` - The same stable person_id in /api/people (list + detail), /api/history and  [StablePersonIdTests]
+- `test_person_links.py` - Look-alike review: same person / different people, on a temporary database.
 - `test_stop_delete.py` - Pause processing, Resume, and a separate Delete.  [PauseCase, PauseResumeTests, ResumeEfficiencyTests, DeleteTests, RouteTests]
 - `test_thumbnail_freshness.py` - Phase D1 — a stale thumbnail can neither be recreated on disk nor served  [FreshnessTestCase, StaleThumbnailTests, AtomicWriteTests, VersionTests]
 - `test_update_event_gate.py` - Phase P1 — preflight() refuses while Event Photo work is in flight.  [EventActiveJobGateTests]
@@ -277,6 +280,8 @@ Find a file here first, then open only that file or section: `rg` the name, read
 - `UpdatePanel.tsx` - Settings panel for checking, downloading and applying app updates.
 - `VideoBatchSources.tsx` - Per-video rows of a video batch: progress, errors and tagged-video output.
 - `VideoMatchPreview.tsx` - Shows a person's best video frame with its face box and a correct/incorrect verdict.
+- `DuplicateReview.tsx` - Look-alike records for an admin to decide: same person, different people, or undo.
+- `MergeDialog.tsx` - Confirm a hand-picked merge and choose the name scans will show.
 - `VideoRenderControls.tsx` - Tagged-video options (decoder/encoder, detector, audio) and render status buttons.
 - `VoiceProfileEditor.tsx` - Edit a participant's title and spoken language for voice clients.
 - `ui.tsx` - Small shared UI parts: cards, buttons, inputs, badges, tabs, pagination.

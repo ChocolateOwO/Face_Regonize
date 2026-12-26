@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 
 from app.auth.deps import get_api_client, is_machine
 from app.services.consent_mask import declined_ids
+from app.services.person_links import group_ids
 from app.database.db import engine, get_session
 from app.face_recognition.engine import bbox_to_str, detect_faces, get_active_provider, resize_for_detection, MODEL_NAME
 from app.face_recognition.index import recognition_index
@@ -46,7 +47,7 @@ def _checked_in_today(session: Session, person_id: str, activity_id: str = "") -
     Attendance.person_id and .activity_id are both indexed, so this stays a
     cheap point lookup."""
     stmt = select(Attendance.id).where(
-        Attendance.person_id == person_id,
+        Attendance.person_id.in_(group_ids(session, [person_id])),
         Attendance.detected_at >= _start_of_today(),
     )
     if activity_id:

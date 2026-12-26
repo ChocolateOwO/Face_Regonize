@@ -5,6 +5,8 @@ import { apiDelete, apiGet, apiPostForm, ApiError, fileUrl } from "../api/client
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Pagination, Spinner } from "../components/ui";
 import { useLiveEvents } from "../hooks/useLiveEvents";
 import { useCachedGet } from "../hooks/useCachedGet";
+import DuplicateReview from "../components/DuplicateReview";
+import MergeDialog from "../components/MergeDialog";
 
 interface Person {
   id: string;
@@ -33,6 +35,19 @@ export default function People() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
   const [showAdd, setShowAdd] = useState(false);
+  // Ticked rows survive searching and paging, so records far apart can be merged.
+  const [picked, setPicked] = useState<Record<string, Person>>({});
+  const [merging, setMerging] = useState(false);
+  const chosen = Object.values(picked);
+
+  function toggle(p: Person) {
+    setPicked((now) => {
+      const next = { ...now };
+      if (next[p.id]) delete next[p.id];
+      else next[p.id] = p;
+      return next;
+    });
+  }
 
   // Phase I1 — a server-side page (search, count, offset and limit all run in
   // the database) instead of the whole participant table.
@@ -63,7 +78,11 @@ export default function People() {
   async function handleDelete(id: string, name: string) {
     if (!confirm(`Are you sure you want to delete participant "${name}"? This data will be gone forever and cannot be recovered.`))
       return;
-    await apiDelete(`/api/people/${id}`);
+    try {
+      await apiDelete(`/api/people/${id}`);
+    } catch (e) {
+      alert(e instanceof ApiError ? e.message : "Delete failed.");
+    }
     load();
   }
 
@@ -95,9 +114,36 @@ export default function People() {
         }
       />
 
+      <DuplicateReview version={data} onChange={load} />
+
       <Card className="mb-4">
         <Input placeholder="Search by name, ID, or email..." value={search} onChange={(e) => setSearch(e.target.value)} />
       </Card>
+
+      {chosen.length > 0 && (
+        <Card className="mb-4 flex flex-wrap items-center gap-3">
+          <span className="text-sm text-gray-700">{chosen.length} selected</span>
+          <Button onClick={() => setMerging(true)} disabled={chosen.length < 2}>
+            Merge as same person
+          </Button>
+          <Button variant="secondary" onClick={() => setPicked({})}>
+            Clear
+          </Button>
+          {chosen.length < 2 && <span className="text-xs text-gray-500">Tick at least two.</span>}
+        </Card>
+      )}
+
+      {merging && (
+        <MergeDialog
+          people={chosen}
+          onClose={() => setMerging(false)}
+          onDone={() => {
+            setMerging(false);
+            setPicked({});
+            load();
+          }}
+        />
+      )}
 
       <Card className="p-0 overflow-hidden">
         {!people ? (
@@ -120,6 +166,14 @@ export default function People() {
               {people.map((p) => (
                 <tr key={p.id} className="hover:bg-gray-50">
                   <td className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                    <input
+                      type="checkbox"
+                      className="w-5 h-5 shrink-0"
+                      checked={!!picked[p.id]}
+                      onChange={() => toggle(p)}
+                      aria-label={`Select ${p.first_name} ${p.last_name}`}
+                    />
                     <Link to={`/people/${p.id}`} className="flex items-center gap-3">
                       <img src={fileUrl(p.image_path, p.updated_at)} className="w-9 h-9 rounded-full object-cover" />
                       <div>
@@ -130,6 +184,7 @@ export default function People() {
                         {p.is_demo && <Badge>Demo Data</Badge>}
                       </div>
                     </Link>
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-gray-500">{p.participant_id}</td>
                   <td className="px-4 py-3 text-gray-500">{p.email || "—"}</td>
