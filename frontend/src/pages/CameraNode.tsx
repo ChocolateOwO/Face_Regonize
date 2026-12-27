@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, useLayoutEffect } from "react";
-import { FOLLOW_WIDTH, follow, makePatch, toGray, type Gray, type Patch } from "../faceFollow";
+import { FOLLOW_WIDTH, follow, holdBoxes, makePatch, toGray, type Box, type Gray } from "../faceFollow";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiPostForm, apiPostJson, apiPutJson } from "../api/client";
 import {
@@ -1875,54 +1875,17 @@ function CameraDetailModal({
   );
 }
 
-// ===========================================================================
-// SINGLE-CAMERA STATION (central inference — phone/iPad, unchanged) —
-interface Box {
-  bbox: number[];
-  label: string;
-  known: boolean;
-  seen: number; // last scan that found this face
-  named: number; // last scan that itself said the registered name
-  patch?: Patch; // how the face looked in that scan's picture
-  off?: [number, number]; // how far it has moved since, in grey-picture pixels
-}
-
-const BOX_HOLD_MS = 700; // a face the detector misses keeps its box this long
-const NAME_HOLD_MS = 4000; // a name outlasts frames that cannot tell who it is
-
-function overlap([x1, y1, x2, y2]: number[], [a1, b1, a2, b2]: number[]): number {
-  const inter = Math.max(0, Math.min(x2, a2) - Math.max(x1, a1)) * Math.max(0, Math.min(y2, b2) - Math.max(y1, b1));
-  return inter / ((x2 - x1) * (y2 - y1) + (a2 - a1) * (b2 - b1) - inter);
+// canvas.toBlob() waits for the browser to be idle. With live video on a 240 Hz
+// screen it hardly ever is: one picture took 2.5 s (this way 9 ms) and the boxes froze.
+function jpegNow(canvas: HTMLCanvasElement): Blob {
+  const bytes = atob(canvas.toDataURL("image/jpeg", 0.85).split(",")[1]);
+  return new Blob([Uint8Array.from(bytes, (c) => c.charCodeAt(0))], { type: "image/jpeg" });
 }
 
 const shownStay = (v: Stay) => v.label !== "Unknown" || v.last - v.first >= UNKNOWN_AFTER_MS;
 
-// The boxes of the last scans joined with this one, so that nothing blinks.
-function holdBoxes(before: Box[], found: ScanFace[], now: number): Box[] {
-  const free = [...before];
-  const after = found.map((f) => {
-    let at = -1;
-    free.forEach((b, i) => { if (overlap(f.bbox, b.bbox) > (at < 0 ? 0.2 : overlap(f.bbox, free[at].bbox))) at = i; });
-    const old = at < 0 ? undefined : free.splice(at, 1)[0];
-    const name = f.hide_name ? undefined : f.status === "matched" ? f.name : f.linked_name;
-    if (name) return { bbox: f.bbox, label: name, known: true, seen: now, named: now };
-    if (old?.known && now - old.named < NAME_HOLD_MS) return { ...old, bbox: f.bbox, seen: now };
-    // A box-only scan has no codename: keep the one of the same face.
-    const label = f.codename || (old && !old.known ? old.label : "Unknown");
-    return { bbox: f.bbox, label, known: false, seen: now, named: 0 };
-  });
-  return [...after, ...free.filter((b) => now - b.seen < BOX_HOLD_MS)];
-}
-
-interface ScanFace {
-  bbox: number[];
-  status: string;
-  name?: string;
-  codename?: string | null;
-  linked_name?: string;
-  hide_name?: boolean;
-}
-
+// ===========================================================================
+// SINGLE-CAMERA STATION (central inference — phone/iPad, unchanged) —
 // exactly the original design: one getUserMedia call feeds preview,
 // recording, the scan loop and CCTV publish. Out of scope for this task;
 // kept verbatim so the mobile deep link (?inference=central) keeps working.
@@ -2078,21 +2041,26 @@ function SingleCameraStation({
     overlay.querySelectorAll("g").forEach((group, i) => {
       const box = boxesRef.current[i];
       if (!box?.patch) return;
-      box.off = follow(gray, box.patch, box.off ?? [0, 0]);
+      box.off = follow(gray, box.patch, box.off ?? [0, 0]) ?? box.off ?? [0, 0];
       // the preview is mirrored, so left and right swap
       group.setAttribute("transform", `translate(${-box.off[0] * scale} ${box.off[1] * scale})`);
     });
   }
 
-  // Before the browser paints new boxes, and then with every picture it shows.
+  // Before the browser paints new boxes, and then once for every new camera picture
+  // (not for every screen refresh: a 240 Hz screen shows each picture about ten times).
   useLayoutEffect(followFaces);
   useEffect(() => {
-    if (cameraState !== "on") return;
-    let frame = requestAnimationFrame(function tick() {
+    const video = videoRef.current;
+    if (cameraState !== "on" || !video) return;
+    const perPicture = "requestVideoFrameCallback" in video; // older browsers: every refresh
+    const next = () => (perPicture ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick));
+    function tick() {
       followFaces();
-      frame = requestAnimationFrame(tick);
-    });
-    return () => cancelAnimationFrame(frame);
+      frame = next();
+    }
+    let frame = next();
+    return () => (perPicture ? video.cancelVideoFrameCallback(frame) : cancelAnimationFrame(frame));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraState]);
 
@@ -2109,7 +2077,7 @@ function SingleCameraStation({
     canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
     const gray = grayPicture(canvas, canvas.width, canvas.height);
     picture({ w: canvas.width, h: canvas.height }, gray, gray ? canvas.width / gray.w : 1);
-    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return Promise.resolve(jpegNow(canvas));
   }
 
   // The boxes follow the faces with many quick scans that save nothing
@@ -2141,7 +2109,7 @@ function SingleCameraStation({
       setFacesLastSeen(data.faces_total);
       const video = videoRef.current;
       const now = Date.now();
-      const boxes = holdBoxes(boxesRef.current, data.results ?? [], now);
+      const boxes = holdBoxes(boxesRef.current, data.results ?? [], now, sent, scale);
       for (const box of boxes) {
         const picture = sent as Gray | null;
         if (box.seen !== now || !picture) continue;

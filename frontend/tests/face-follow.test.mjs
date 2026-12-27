@@ -26,7 +26,27 @@ test("each box follows its own face",()=>{
  assert.deepEqual(follow(after,makePatch(before,box([200,90])),[0,0]),[-12,14]);
 });
 
-test("a face that left keeps the box where it last was",()=>{
+test("a face that left is reported as gone",()=>{
  const patch=makePatch(picture([60,40],[200,90]),box([60,40]));
- assert.deepEqual(follow(picture([null,null],[200,90]),patch,[5,3]),[5,3]);
+ assert.equal(follow(picture([null,null],[200,90]),patch,[5,3]),null);
+});
+
+const {holdBoxes}=exported;
+const held=(at,seen=1000)=>({bbox:box(at),label:"Ann",known:true,seen,named:seen,patch:makePatch(picture(at,[200,90]),box(at)),off:[0,0]});
+
+test("a face that moved far takes over its own box instead of leaving a second one",()=>{
+ const boxes=holdBoxes([held([40,40])],[{bbox:box([72,40]),status:"unknown"}],1100,picture([72,40],[200,90]),1);
+ assert.equal(boxes.length,1);
+ assert.deepEqual([boxes[0].label,boxes[0].bbox],["Ann",box([72,40])]); // 32 px on: too little overlap with the old place
+});
+
+test("a missed face keeps its box only while it is still in the picture",()=>{
+ assert.equal(holdBoxes([held([60,40])],[],1100,picture([70,40],[200,90]),1).length,1);
+ assert.equal(holdBoxes([held([60,40])],[],1100,picture([null,null],[200,90]),1).length,0);
+ assert.equal(holdBoxes([held([60,40])],[],1800,picture([70,40],[200,90]),1).length,0); // too long ago
+});
+
+test("the station does not wait for an idle browser to encode a scan",()=>{
+ const page=readFileSync(new URL("../src/pages/CameraNode.tsx",import.meta.url),"utf8");
+ assert.doesNotMatch(page.slice(page.indexOf("function SingleCameraStation")),/\.toBlob\(/);
 });
