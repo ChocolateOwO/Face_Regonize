@@ -106,11 +106,11 @@ def _build_face_app():
     embeddings are comparable — but its own ONNX sessions."""
     from insightface.app import FaceAnalysis
 
-    from app.face_recognition.engine import MODEL_NAME
+    from app.face_recognition.engine import DET_SIZE, MODEL_NAME
 
     app = FaceAnalysis(name=MODEL_NAME, providers=["CUDAExecutionProvider"],
                        allowed_modules=["detection", "recognition"])
-    app.prepare(ctx_id=0, det_size=(320, 320))
+    app.prepare(ctx_id=0, det_size=DET_SIZE)
     if "CUDAExecutionProvider" not in app.models["recognition"].session.get_providers():
         raise BackfillRefused("The backfill model did not start on the GPU.")
     return app

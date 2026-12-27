@@ -126,6 +126,9 @@ Optional Hub features, enabled in `.env` (both need a restart):
   batches of 8 on a second session (+~0.55 GB GPU memory). Faster for crowds,
   slightly slower for robot-like frames on an RTX 4050 - off by default
   (`docs/experiments/2026-11-26-hybrid-embedding.md`).
+- `RECONIZE_DET_SIZE=384`: the detector sees a larger picture (default 320), so
+  it finds more people who walk past or stand far away. It applies to every
+  photo and camera path, and the backend must be restarted.
 
 ## Updates
 

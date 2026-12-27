@@ -41,14 +41,14 @@ def session(device: str):
         try:
             app = engine.FaceAnalysis(name=engine.MODEL_NAME, providers=[provider] if device == 'cpu' else [provider, 'CPUExecutionProvider'],
                                      allowed_modules=['detection', 'recognition'])
-            app.prepare(ctx_id=-1 if device == 'cpu' else 0, det_size=(320, 320))
+            app.prepare(ctx_id=-1 if device == 'cpu' else 0, det_size=engine.DET_SIZE)
             for model in (app.det_model, app.models['recognition']):
                 model.session.disable_fallback()
                 if model.session.get_providers()[0] != provider:
                     raise RuntimeError('Model provider initialization fell back')
             # Exercise BOTH actual models, even when the synthetic image has no face.
             with engine.hold(engine.BACKGROUND, 'video'):
-                app.det_model.detect(np.zeros((320, 320, 3), np.uint8), max_num=0, metric='default')
+                app.det_model.detect(np.zeros((*engine.DET_SIZE, 3), np.uint8), max_num=0, metric='default')
                 app.models['recognition'].get_feat(np.zeros((112, 112, 3), np.uint8))
             _sessions[device] = app
             return app

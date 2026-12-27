@@ -123,13 +123,19 @@ class RecognitionIndex:
             return [False] * len(embeddings)
         return [bool(best >= floor) for best in (embeddings @ matrix[rows].T).max(axis=1)]
 
-    def match_batch(self, embeddings: np.ndarray, threshold: float) -> list[MatchResult]:
+    def match_batch(self, embeddings: np.ndarray, threshold: float, one_each: bool = False) -> list[MatchResult]:
         """embeddings: (K, 512) L2-normalized rows, one per detected face.
         Returns one MatchResult per row — person_id is None when the best
         score is below threshold. A single matrix multiply compares every
         face against every registered person at once (vectorized batch
         comparison), so this scales to hundreds of participants cheaply
         regardless of how many faces (K) are in the frame.
+
+        one_each: the faces come from ONE picture, so a person names one face
+        at most. When several faces are closest to the same person the
+        strongest keeps the name and the others are unknown, never the next
+        person on the list. Such a face keeps its score, so an unknown face
+        at or above the threshold is one that lost its name this way.
         """
         with self._lock:
             ids, firsts, fulls, participant_ids, matrix = (
@@ -148,6 +154,13 @@ class RecognitionIndex:
                 results.append(MatchResult(ids[best_i], firsts[best_i], fulls[best_i], participant_ids[best_i], best_score))
             else:
                 results.append(MatchResult(None, None, None, None, best_score))
+        if one_each:
+            named = set()
+            for k in sorted(range(len(results)), key=lambda k: -results[k].score):
+                if results[k].person_id in named:
+                    results[k] = MatchResult(None, None, None, None, results[k].score)
+                elif results[k].person_id:
+                    named.add(results[k].person_id)
         return results
 
     def size(self) -> int:

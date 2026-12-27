@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, useLayoutEffect } from "react";
+import { FOLLOW_WIDTH, holdBoxes, makePatch, namePlace, shortName, toGray, track, type Box, type Gray } from "../faceFollow";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiPostForm, apiPostJson, apiPutJson } from "../api/client";
 import {
@@ -69,7 +70,7 @@ const FLASH_MS = 5000;
 const SOURCE_CHECK_MS = 4000;
 const HUB_RETRY_MS = 60000; // after the Hub listed a camera it then could not show
 const SCAN_DELAY_MS = 400; // a station is unattended and long-running — gentler than the kiosk's 200ms
-const BOX_DELAY_MS = 30; // central station: pause between the box-only scans
+const BOX_DELAY_MS = 0; // central station: pause between the box-only scans
 const HEARTBEAT_MS = 3000;
 const AGENT_HEALTH_MS = 4000;
 
@@ -127,8 +128,27 @@ type FaceDevice = { choice: string; running: string; options: { id: string; labe
 // real one. Only this name is ever used as a stand-in, never another camera.
 const SHARED_CAMERA = /^Unity Video Capture/i;
 
-/** Open the chosen camera; if another program holds it, open the shared picture. */
-async function openStationCamera(deviceId: string | null): Promise<{ stream: MediaStream; shared: string }> {
+/** The Mice Hub's own stream of the camera the browser could not open: the camera's
+ * full picture, not the Hub's smaller virtual camera. Null when there is none. */
+async function openHubTwin(deviceId: string | null): Promise<HubStreamHandle | null> {
+  try {
+    const local = await listCameras();
+    const target = local.find((c) => (deviceId ? c.deviceId === deviceId : !SHARED_CAMERA.test(c.label)));
+    let hub = await fetchHubCameras(apiGet);
+    for (let i = 0; hub.pending && i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 1000)); // the backend is still asking the Hub
+      hub = await fetchHubCameras(apiGet);
+    }
+    const twin = target && hubTwin(target, [...local, ...hub.devices], window.location.hostname);
+    return twin ? await openHubCamera(hubDevOf(twin.deviceId), { fps: 30 }) : null;
+  } catch {
+    return null; // no Hub, or no picture from it: the virtual camera still works
+  }
+}
+
+/** Open the chosen camera; if another program holds it, open the shared picture.
+ * `fresh` says whether the Hub still sends pictures: its stream keeps showing the last one. */
+async function openStationCamera(deviceId: string | null): Promise<{ stream: MediaStream; shared: string; fresh?: () => boolean }> {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { ...videoConstraints(deviceId), ...CAMERA_CONSTRAINTS },
@@ -136,6 +156,8 @@ async function openStationCamera(deviceId: string | null): Promise<{ stream: Med
     return { stream, shared: "" };
   } catch (err) {
     if (!(err instanceof DOMException && err.name === "NotReadableError")) throw err;
+    const full = await openHubTwin(deviceId);
+    if (full) return { stream: full.stream, shared: "full picture from the Mice Hub", fresh: full.fresh };
     const stand = (await listCameras()).find((c) => SHARED_CAMERA.test(c.label));
     if (!stand) throw err;
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -1854,52 +1876,17 @@ function CameraDetailModal({
   );
 }
 
-// ===========================================================================
-// SINGLE-CAMERA STATION (central inference — phone/iPad, unchanged) —
-interface Box {
-  bbox: number[];
-  label: string;
-  known: boolean;
-  seen: number; // last scan that found this face
-  named: number; // last scan that itself said the registered name
-}
-
-const BOX_HOLD_MS = 700; // a face the detector misses keeps its box this long
-const NAME_HOLD_MS = 4000; // a name outlasts frames that cannot tell who it is
-
-function overlap([x1, y1, x2, y2]: number[], [a1, b1, a2, b2]: number[]): number {
-  const inter = Math.max(0, Math.min(x2, a2) - Math.max(x1, a1)) * Math.max(0, Math.min(y2, b2) - Math.max(y1, b1));
-  return inter / ((x2 - x1) * (y2 - y1) + (a2 - a1) * (b2 - b1) - inter);
+// canvas.toBlob() waits for the browser to be idle. With live video on a 240 Hz
+// screen it hardly ever is: one picture took 2.5 s (this way 9 ms) and the boxes froze.
+function jpegNow(canvas: HTMLCanvasElement): Blob {
+  const bytes = atob(canvas.toDataURL("image/jpeg", 0.85).split(",")[1]);
+  return new Blob([Uint8Array.from(bytes, (c) => c.charCodeAt(0))], { type: "image/jpeg" });
 }
 
 const shownStay = (v: Stay) => v.label !== "Unknown" || v.last - v.first >= UNKNOWN_AFTER_MS;
 
-// The boxes of the last scans joined with this one, so that nothing blinks.
-function holdBoxes(before: Box[], found: ScanFace[], now: number): Box[] {
-  const free = [...before];
-  const after = found.map((f) => {
-    let at = -1;
-    free.forEach((b, i) => { if (overlap(f.bbox, b.bbox) > (at < 0 ? 0.2 : overlap(f.bbox, free[at].bbox))) at = i; });
-    const old = at < 0 ? undefined : free.splice(at, 1)[0];
-    const name = f.hide_name ? undefined : f.status === "matched" ? f.name : f.linked_name;
-    if (name) return { bbox: f.bbox, label: name, known: true, seen: now, named: now };
-    if (old?.known && now - old.named < NAME_HOLD_MS) return { ...old, bbox: f.bbox, seen: now };
-    // A box-only scan has no codename: keep the one of the same face.
-    const label = f.codename || (old && !old.known ? old.label : "Unknown");
-    return { bbox: f.bbox, label, known: false, seen: now, named: 0 };
-  });
-  return [...after, ...free.filter((b) => now - b.seen < BOX_HOLD_MS)];
-}
-
-interface ScanFace {
-  bbox: number[];
-  status: string;
-  name?: string;
-  codename?: string | null;
-  linked_name?: string;
-  hide_name?: boolean;
-}
-
+// ===========================================================================
+// SINGLE-CAMERA STATION (central inference — phone/iPad, unchanged) —
 // exactly the original design: one getUserMedia call feeds preview,
 // recording, the scan loop and CCTV publish. Out of scope for this task;
 // kept verbatim so the mobile deep link (?inference=central) keeps working.
@@ -1919,9 +1906,11 @@ function SingleCameraStation({
   const [cctvStatus, setCctvStatus] = useState<"idle" | "publishing" | "error">("idle");
   const [stays, setStays] = useState<Stay[]>([]);
   // Every face of the last scan, drawn over the picture.
-  const [seen, setSeen] = useState<{ w: number; h: number; faces: { bbox: number[]; label: string; known: boolean }[] } | null>(null);
+  const [seen, setSeen] = useState<{ w: number; h: number; faces: Box[] } | null>(null);
   const [facesLastSeen, setFacesLastSeen] = useState(0);
   const boxesRef = useRef<Box[]>([]);
+  const overlayRef = useRef<SVGSVGElement>(null);
+  const followCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [light, setLight] = useState(() => localStorage.getItem("cctvBoxRate") === "light");
   const lightRef = useRef(light);
   lightRef.current = light;
@@ -1945,7 +1934,15 @@ function SingleCameraStation({
   }
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const [large, setLarge] = useState(false);
+  useEffect(() => {
+    const changed = () => setLarge(document.fullscreenElement === viewRef.current);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
   const streamRef = useRef<MediaStream | null>(null);
+  const freshRef = useRef<(() => boolean) | null>(null); // set while the picture comes from the Hub
   const activeRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -1973,8 +1970,9 @@ function SingleCameraStation({
     try {
       const available = await listCameras();
       const match = config.camera_label ? available.find((c) => c.label === config.camera_label) : null;
-      const { stream, shared } = await openStationCamera(match?.deviceId ?? null);
+      const { stream, shared, fresh } = await openStationCamera(match?.deviceId ?? null);
       setSharedCamera(shared);
+      freshRef.current = fresh ?? null;
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
 
@@ -2025,14 +2023,73 @@ function SingleCameraStation({
     heartbeatTimerRef.current = window.setInterval(tick, HEARTBEAT_MS);
   }
 
-  function captureBlob(): Promise<Blob | null> {
+  // The small grey copy of a picture that the boxes are followed in.
+  function grayPicture(source: HTMLVideoElement | HTMLCanvasElement, w: number, h: number): Gray | null {
+    const canvas = (followCanvasRef.current ??= document.createElement("canvas"));
+    const gw = FOLLOW_WIDTH, gh = Math.round((FOLLOW_WIDTH * h) / w);
+    if (canvas.width !== gw || canvas.height !== gh) { canvas.width = gw; canvas.height = gh; }
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return null;
+    context.drawImage(source, 0, 0, gw, gh);
+    return toGray(context.getImageData(0, 0, gw, gh).data, gw, gh);
+  }
+
+  // Moves every drawn box to where its face is in the picture on screen now.
+  function followFaces() {
+    const video = videoRef.current, overlay = overlayRef.current;
+    if (!video || !overlay || video.videoWidth === 0) return;
+    const gray = grayPicture(video, video.videoWidth, video.videoHeight);
+    if (!gray) return;
+    const scale = overlay.viewBox.baseVal.width / gray.w;
+    const names = Array.from(overlay.querySelectorAll("text"));
+    const wide = names.map((name) => name.getComputedTextLength()); // all read before anything moves: one layout
+    overlay.querySelectorAll("g").forEach((group, i) => {
+      const box = boxesRef.current[i];
+      if (!box) return;
+      group.style.visibility = track(gray, box, performance.now()) ? "" : "hidden";
+      // the preview is mirrored, so left and right swap
+      const [dx, dy] = box.off ?? [0, 0], x = -dx * scale, y = dy * scale;
+      group.setAttribute("transform", `translate(${x} ${y})`);
+      const w = overlay.viewBox.baseVal.width;
+      // letters wider than the picture altogether: smaller letters
+      if (wide[i] > w) names[i].setAttribute("font-size", String(Number(names[i].getAttribute("font-size")) * (w / wide[i])));
+      const at = namePlace(w - box.bbox[2] + x, box.bbox[1] + y, wide[i], w);
+      names[i].setAttribute("x", String(at.x - x));
+      names[i].setAttribute("y", String(at.y - y));
+    });
+  }
+
+  // Before the browser paints new boxes, and then once for every new camera picture
+  // (not for every screen refresh: a 240 Hz screen shows each picture about ten times).
+  useLayoutEffect(followFaces);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (cameraState !== "on" || !video) return;
+    const perPicture = "requestVideoFrameCallback" in video; // older browsers: every refresh
+    const next = () => (perPicture ? video.requestVideoFrameCallback(tick) : requestAnimationFrame(tick));
+    function tick() {
+      followFaces();
+      frame = next();
+    }
+    let frame = next();
+    return () => (perPicture ? video.cancelVideoFrameCallback(frame) : cancelAnimationFrame(frame));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cameraState]);
+
+  // Recognition shrinks pictures anyway: a wider one only makes every scan slower.
+  const SCAN_WIDTH = 1280;
+
+  // `picture` receives the grey copy of exactly the frame that is sent.
+  function captureBlob(picture: (size: { w: number; h: number }, gray: Gray | null, scale: number) => void): Promise<Blob | null> {
     const video = videoRef.current;
     if (!video || video.videoWidth === 0) return Promise.resolve(null);
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d")?.drawImage(video, 0, 0);
-    return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    canvas.width = Math.min(video.videoWidth, SCAN_WIDTH);
+    canvas.height = Math.round((canvas.width * video.videoHeight) / video.videoWidth);
+    canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const gray = grayPicture(canvas, canvas.width, canvas.height);
+    picture({ w: canvas.width, h: canvas.height }, gray, gray ? canvas.width / gray.w : 1);
+    return Promise.resolve(jpegNow(canvas));
   }
 
   // The boxes follow the faces with many quick scans that save nothing
@@ -2051,7 +2108,9 @@ function SingleCameraStation({
   }
 
   async function scanOnce(save: boolean) {
-    const blob = await captureBlob();
+    if (freshRef.current && !freshRef.current()) return; // the Hub's picture stands still: nobody is there now
+    let sent: Gray | null = null, scale = 1, size = { w: 0, h: 0 }, offs: Box["off"][] = [];
+    const blob = await captureBlob((z, gray, s) => { size = z; sent = gray; scale = s; offs = boxesRef.current.map((b) => b.off); });
     if (!blob) return;
     try {
       const form = new FormData();
@@ -2063,11 +2122,18 @@ function SingleCameraStation({
       setFacesLastSeen(data.faces_total);
       const video = videoRef.current;
       const now = Date.now();
-      const boxes = holdBoxes(boxesRef.current, data.results ?? [], now);
+      const boxes = holdBoxes(boxesRef.current, data.results ?? [], now, sent, scale, offs);
+      for (const box of boxes) {
+        const picture = sent as Gray | null;
+        if (box.seen !== now || !picture) continue;
+        box.patch = makePatch(picture, box.bbox.map((n) => n / scale));
+        box.off ??= [0, 0]; // this box is where the face was in that picture
+        box.lost = undefined;
+      }
       boxesRef.current = boxes;
       if (video && activeRef.current) {
         setSeen({
-          w: video.videoWidth, h: video.videoHeight,
+          ...size, // the boxes are measured in the picture that was sent
           faces: boxes,
         });
       }
@@ -2241,12 +2307,13 @@ function SingleCameraStation({
         <p className="text-sm text-gray-500 mb-2">Another program holds the camera, so this is the picture it shares ({sharedCamera}).</p>
       )}
 
-      <div className="grid lg:grid-cols-[1fr_320px] gap-4">
-        <Card className="relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+        <div ref={viewRef} className={large ? "bg-black flex items-center justify-center" : "relative self-start min-w-0"}>
+        <Card className={`relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0 w-full ${large ? "max-w-[calc(100vh*16/9)] border-0 rounded-none" : ""}`}>
           {/* inset-0 like the face boxes: inside the card's padding the picture is smaller than the overlay */}
           <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-contain" style={{ transform: "scaleX(-1)" }} />
           {cameraState === "on" && seen && (
-            <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
+            <svg ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" viewBox={`0 0 ${seen.w} ${seen.h}`} data-testid="face-overlay">
               {seen.faces.map((face, i) => {
                 const [x1, y1, x2, y2] = face.bbox;
                 const left = seen.w - x2; // the preview is mirrored
@@ -2254,8 +2321,8 @@ function SingleCameraStation({
                 return (
                   <g key={i}>
                     <rect x={left} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={seen.w / 400} />
-                    <text x={left} y={Math.max(y1 - seen.w / 160, seen.w / 40)} fill={color} fontSize={seen.w / 40}
-                      stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{face.label}</text>
+                    <text key={face.label} x={left} y={y1} /* followFaces puts it in place before it is painted */ fill={color} fontSize={seen.w / 40}
+                      stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{shortName(face.label)}</text>
                   </g>
                 );
               })}
@@ -2279,17 +2346,24 @@ function SingleCameraStation({
                   {cctvStatus === "publishing" ? "CCTV live" : cctvStatus === "error" ? "STREAM UNAVAILABLE" : "CCTV connecting…"}
                 </Badge>
               </div>
-              <div className="absolute bottom-3 left-3 flex gap-2">
-                {!recording ? (
-                  <Button onClick={startRecording}>Start Recording</Button>
-                ) : (
-                  <Button variant="danger" onClick={stopRecording}>Stop Recording</Button>
-                )}
-                <Button variant="secondary" onClick={stopEverything}>Stop Camera</Button>
-              </div>
             </>
           )}
         </Card>
+        {/* below the picture on a phone, where the buttons would cover the faces */}
+        {cameraState === "on" && (
+          <div className={`flex flex-wrap gap-2 ${large ? "absolute bottom-3 left-3" : "mt-2 sm:mt-0 sm:absolute sm:bottom-3 sm:left-3"}`}>
+            {!recording ? (
+              <Button onClick={startRecording}>Start Recording</Button>
+            ) : (
+              <Button variant="danger" onClick={stopRecording}>Stop Recording</Button>
+            )}
+            <Button variant="secondary" onClick={stopEverything}>Stop Camera</Button>
+            <Button variant="secondary" onClick={() => void (large ? document.exitFullscreen() : viewRef.current?.requestFullscreen())}>
+              {large ? "Close large view" : "Enlarge"}
+            </Button>
+          </div>
+        )}
+        </div>
 
         <div className="flex flex-col gap-3">
           <Card>
