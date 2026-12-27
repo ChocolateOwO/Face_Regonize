@@ -94,7 +94,7 @@ export function track(g: Gray, box: Box, now: number): boolean {
   return now - box.lost < LOST_MS;
 }
 
-const LONGEST_NAME = 48; // letters; more would not fit across the picture
+const LONGEST_NAME = 40; // letters; the picture is 40 em wide and no letter is much over 1 em
 
 export function shortName(label: string): string {
   const letters = Array.from(label);
@@ -102,11 +102,10 @@ export function shortName(label: string): string {
 }
 
 /** Where a name starts so that all of it stays in a picture `w` wide: over its box, or
- * pushed in from the edge. A letter is about 0.6 em. */
-export function namePlace(left: number, top: number, label: string, w: number): { x: number; y: number } {
+ * pushed in from the edge. `wide` is the drawn width of the name. */
+export function namePlace(left: number, top: number, wide: number, w: number): { x: number; y: number } {
   const size = w / 40;
-  const x = Math.max(0, Math.min(left, w - Array.from(shortName(label)).length * size * 0.6));
-  return { x, y: Math.max(top - w / 160, size) };
+  return { x: Math.max(0, Math.min(left, w - wide)), y: Math.max(top - w / 160, size) };
 }
 
 export interface ScanFace {

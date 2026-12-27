@@ -2041,6 +2041,8 @@ function SingleCameraStation({
     const gray = grayPicture(video, video.videoWidth, video.videoHeight);
     if (!gray) return;
     const scale = overlay.viewBox.baseVal.width / gray.w;
+    const names = Array.from(overlay.querySelectorAll("text"));
+    const wide = names.map((name) => name.getComputedTextLength()); // all read before anything moves: one layout
     overlay.querySelectorAll("g").forEach((group, i) => {
       const box = boxesRef.current[i];
       if (!box) return;
@@ -2048,10 +2050,10 @@ function SingleCameraStation({
       // the preview is mirrored, so left and right swap
       const [dx, dy] = box.off ?? [0, 0], x = -dx * scale, y = dy * scale;
       group.setAttribute("transform", `translate(${x} ${y})`);
-      const w = overlay.viewBox.baseVal.width, name = group.querySelector("text");
-      const at = namePlace(w - box.bbox[2] + x, box.bbox[1] + y, box.label, w);
-      name?.setAttribute("x", String(at.x - x));
-      name?.setAttribute("y", String(at.y - y));
+      const w = overlay.viewBox.baseVal.width;
+      const at = namePlace(w - box.bbox[2] + x, box.bbox[1] + y, wide[i], w);
+      names[i].setAttribute("x", String(at.x - x));
+      names[i].setAttribute("y", String(at.y - y));
     });
   }
 
@@ -2314,11 +2316,10 @@ function SingleCameraStation({
                 const [x1, y1, x2, y2] = face.bbox;
                 const left = seen.w - x2; // the preview is mirrored
                 const color = face.known ? "#22c55e" : "#facc15";
-                const name = namePlace(left, y1, face.label, seen.w); // followFaces keeps it in the picture as the box moves
                 return (
                   <g key={i}>
                     <rect x={left} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={seen.w / 400} />
-                    <text x={name.x} y={name.y} fill={color} fontSize={seen.w / 40}
+                    <text x={left} y={y1} /* followFaces puts it in place before it is painted */ fill={color} fontSize={seen.w / 40}
                       stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{shortName(face.label)}</text>
                   </g>
                 );

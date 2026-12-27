@@ -88,11 +88,13 @@ test("a box is taken off when its face is gone, and comes back with the face",()
 
 test("a name stays in the picture wherever its box moves",()=>{
  const {namePlace,shortName}=exported,w=1280,em=w/40;
- for(const label of ["Jo","Aleksandra Wiśniewska-Kowalczyk","x".repeat(200)])for(const left of [-50,0,600,1270]){
-  const {x,y}=namePlace(left,2,label,w);
-  assert.ok(x>=0&&x+shortName(label).length*em*0.6<=w+0.001&&y>=em,`${label} ${left}`);
+ for(const wide of [40,700,1280])for(const left of [-50,0,600,1270]){
+  const {x,y}=namePlace(left,2,wide,w);
+  assert.ok(x>=0&&x+wide<=w&&y>=em,`${wide} ${left}`);
  }
- assert.equal(namePlace(300,200,"Jo",w).x,300);
+ assert.equal(namePlace(300,200,40,w).x,300);
+ assert.equal(shortName("Jo"),"Jo");
+ assert.equal(Array.from(shortName("W".repeat(200))).length,40); // 40 em at 1 em a letter: the whole picture
 });
 
 test("a Hub picture that stands still is not scanned",()=>{
