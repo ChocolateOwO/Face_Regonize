@@ -70,7 +70,7 @@ const FLASH_MS = 5000;
 const SOURCE_CHECK_MS = 4000;
 const HUB_RETRY_MS = 60000; // after the Hub listed a camera it then could not show
 const SCAN_DELAY_MS = 400; // a station is unattended and long-running — gentler than the kiosk's 200ms
-const BOX_DELAY_MS = 30; // central station: pause between the box-only scans
+const BOX_DELAY_MS = 0; // central station: pause between the box-only scans
 const HEARTBEAT_MS = 3000;
 const AGENT_HEALTH_MS = 4000;
 
@@ -2096,8 +2096,8 @@ function SingleCameraStation({
   }
 
   async function scanOnce(save: boolean) {
-    let sent: Gray | null = null, scale = 1, size = { w: 0, h: 0 };
-    const blob = await captureBlob((z, gray, s) => { size = z; sent = gray; scale = s; });
+    let sent: Gray | null = null, scale = 1, size = { w: 0, h: 0 }, offs: Box["off"][] = [];
+    const blob = await captureBlob((z, gray, s) => { size = z; sent = gray; scale = s; offs = boxesRef.current.map((b) => b.off); });
     if (!blob) return;
     try {
       const form = new FormData();
@@ -2109,12 +2109,12 @@ function SingleCameraStation({
       setFacesLastSeen(data.faces_total);
       const video = videoRef.current;
       const now = Date.now();
-      const boxes = holdBoxes(boxesRef.current, data.results ?? [], now, sent, scale);
+      const boxes = holdBoxes(boxesRef.current, data.results ?? [], now, sent, scale, offs);
       for (const box of boxes) {
         const picture = sent as Gray | null;
         if (box.seen !== now || !picture) continue;
         box.patch = makePatch(picture, box.bbox.map((n) => n / scale));
-        box.off = [0, 0]; // this box is where the face was in that picture
+        box.off ??= [0, 0]; // this box is where the face was in that picture
       }
       boxesRef.current = boxes;
       if (video && activeRef.current) {

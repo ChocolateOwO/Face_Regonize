@@ -8,7 +8,7 @@ export interface Patch { x: Int16Array; y: Int16Array; v: Int16Array } // sample
 
 export const FOLLOW_WIDTH = 320; // the grey picture is this wide
 const SAMPLES = 20; // per side
-const REACH = 32; // grey pixels searched around the last place, each way
+const REACH = 24; // grey pixels searched around the last place, each way
 const WORST = 30; // mean brightness difference above this is not the same face
 const FLAT = 0.6; // nor is a match this close to what a blank wall would score
 
@@ -34,6 +34,8 @@ export function makePatch(g: Gray, [x1, y1, x2, y2]: number[]): Patch {
 }
 
 // Mean difference at one offset, blind to the picture getting lighter or darker.
+// Points outside the picture count as a blank wall: leaving them out made places half
+// over the edge the easiest match, and boxes jumped up there while a person walked by.
 function miss(g: Gray, p: Patch, dx: number, dy: number, seen: Int16Array): number {
   let n = 0, sum = 0;
   for (let k = 0; k < p.v.length; k++) {
@@ -45,8 +47,8 @@ function miss(g: Gray, p: Patch, dx: number, dy: number, seen: Int16Array): numb
   if (n < p.v.length / 2) return Infinity;
   const mean = sum / n;
   let total = 0;
-  for (let k = 0; k < p.v.length; k++) if (seen[k] >= 0) total += Math.abs(seen[k] - mean - p.v[k]);
-  return total / n;
+  for (let k = 0; k < p.v.length; k++) total += Math.abs(seen[k] < 0 ? p.v[k] : seen[k] - mean - p.v[k]);
+  return total / p.v.length;
 }
 
 /** Where the patch is now, as an offset from where it was taken, or null when it is nowhere near the last one. */
@@ -63,7 +65,7 @@ export function follow(g: Gray, p: Patch, last: [number, number]): [number, numb
       }
     }
   };
-  search(REACH, 4);
+  search(REACH, 2); // a face far away is under 20 grey pixels wide: bigger steps jump over it
   search(3, 1);
   return score <= Math.min(WORST, FLAT * wall) ? best : null;
 }
@@ -99,26 +101,30 @@ function overlap([x1, y1, x2, y2]: number[], [a1, b1, a2, b2]: number[]): number
 // The boxes of the last scans joined with this one, so that nothing blinks.
 // `sent` is the grey copy of the scanned picture, `scale` its pixels per grey pixel:
 // an old box counts where its face is in that picture, not where it was first found,
-// and one whose face is not there any more is not kept over the background.
-export function holdBoxes(before: Box[], found: ScanFace[], now: number, sent: Gray | null, scale: number): Box[] {
-  const gone = new Set<number[]>();
-  const free = before.map((b) => {
-    const at = sent && b.patch ? follow(sent, b.patch, b.off ?? [0, 0]) : null;
-    const [dx, dy] = at ?? b.off ?? [0, 0];
+// and one whose face is not there any more is dropped: it must not stay over the
+// background, nor give its name to somebody else who stands in that place now.
+// `offs` are the offsets the boxes had when that picture was taken; they move on meanwhile.
+export function holdBoxes(before: Box[], found: ScanFace[], now: number, sent: Gray | null, scale: number, offs = before.map((b) => b.off)): Box[] {
+  // `moved`: how far a box already went on after that picture, so its new place starts from there.
+  const free = before.flatMap((b, i) => {
+    const near = offs[i] ?? [0, 0];
+    const at = sent && b.patch ? follow(sent, b.patch, near) : near;
+    if (!at) return [];
+    const [dx, dy] = at;
     const bbox = [b.bbox[0] + dx * scale, b.bbox[1] + dy * scale, b.bbox[2] + dx * scale, b.bbox[3] + dy * scale];
-    if (!at) gone.add(bbox);
-    return { ...b, bbox, was: b };
+    return [{ ...b, bbox, was: b, moved: [(b.off?.[0] ?? dx) - dx, (b.off?.[1] ?? dy) - dy] as [number, number] }];
   });
   const after = found.map((f) => {
     let at = -1;
     free.forEach((b, i) => { if (overlap(f.bbox, b.bbox) > (at < 0 ? 0.2 : overlap(f.bbox, free[at].bbox))) at = i; });
     const old = at < 0 ? undefined : free.splice(at, 1)[0];
+    const off = old?.moved;
     const name = f.hide_name ? undefined : f.status === "matched" ? f.name : f.linked_name;
-    if (name) return { bbox: f.bbox, label: name, known: true, seen: now, named: now };
-    if (old?.known && now - old.named < NAME_HOLD_MS) return { ...old.was, bbox: f.bbox, seen: now };
+    if (name) return { bbox: f.bbox, label: name, known: true, seen: now, named: now, off };
+    if (old?.known && now - old.named < NAME_HOLD_MS) return { ...old.was, bbox: f.bbox, seen: now, off };
     // A box-only scan has no codename: keep the one of the same face.
     const label = f.codename || (old && !old.known ? old.label : "Unknown");
-    return { bbox: f.bbox, label, known: false, seen: now, named: 0 };
+    return { bbox: f.bbox, label, known: false, seen: now, named: 0, off };
   });
-  return [...after, ...free.filter((b) => now - b.seen < BOX_HOLD_MS && !gone.has(b.bbox)).map((b) => b.was)];
+  return [...after, ...free.filter((b) => now - b.seen < BOX_HOLD_MS).map((b) => b.was)];
 }
