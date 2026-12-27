@@ -132,9 +132,10 @@ class RecognitionIndex:
         regardless of how many faces (K) are in the frame.
 
         one_each: the faces come from ONE picture, so a person names one face
-        at most. The strongest face/person pair wins, both leave the table,
-        and the rest is compared again; a face left over is unknown or the
-        next person above the threshold.
+        at most. When several faces are closest to the same person the
+        strongest keeps the name and the others are unknown, never the next
+        person on the list. Such a face keeps its score, so an unknown face
+        at or above the threshold is one that lost its name this way.
         """
         with self._lock:
             ids, firsts, fulls, participant_ids, matrix = (
@@ -145,17 +146,6 @@ class RecognitionIndex:
             return [MatchResult(None, None, None, None, -1.0) for _ in range(embeddings.shape[0])]
 
         sims = embeddings @ matrix.T  # (K, N)
-        if one_each and len(sims) > 1:
-            left = sims.copy()
-            results = [MatchResult(None, None, None, None, float(row.max())) for row in sims]
-            for _ in range(min(left.shape)):
-                k, i = np.unravel_index(int(np.argmax(left)), left.shape)
-                if left[k, i] < threshold:
-                    break
-                results[k] = MatchResult(ids[i], firsts[i], fulls[i], participant_ids[i], float(left[k, i]))
-                left[k, :] = -np.inf
-                left[:, i] = -np.inf
-            return results
         results = []
         for row in sims:
             best_i = int(np.argmax(row))
@@ -164,6 +154,13 @@ class RecognitionIndex:
                 results.append(MatchResult(ids[best_i], firsts[best_i], fulls[best_i], participant_ids[best_i], best_score))
             else:
                 results.append(MatchResult(None, None, None, None, best_score))
+        if one_each:
+            named = set()
+            for k in sorted(range(len(results)), key=lambda k: -results[k].score):
+                if results[k].person_id in named:
+                    results[k] = MatchResult(None, None, None, None, results[k].score)
+                elif results[k].person_id:
+                    named.add(results[k].person_id)
         return results
 
     def size(self) -> int:

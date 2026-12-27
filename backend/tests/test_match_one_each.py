@@ -38,8 +38,12 @@ class OneEachTest(unittest.TestCase):
         index = index_of(a=unit(1), b=unit(0, 1))
         faces = np.stack([unit(1, 0.8), unit(1, 0.1)])  # both closest to "a", the second more so
         self.assertEqual(names(index.match_batch(faces, 0.45)), ["a", "a"])
-        self.assertEqual(names(index.match_batch(faces, 0.45, one_each=True)), ["b", "a"])
-        self.assertEqual(names(index.match_batch(faces, 0.9, one_each=True)), [None, "a"])
+        self.assertEqual(names(index.match_batch(faces, 0.45, one_each=True)), [None, "a"])  # not "b", the next person
+        self.assertGreaterEqual(index.match_batch(faces, 0.45, one_each=True)[0].score, 0.45)
+
+    def test_different_people_keep_their_names(self):
+        index = index_of(a=unit(1), b=unit(0, 1))
+        self.assertEqual(names(index.match_batch(np.stack([unit(0.3, 1), unit(1)]), 0.45, one_each=True)), ["b", "a"])
 
     def test_more_faces_than_people_leaves_the_rest_unknown(self):
         faces = np.stack([unit(1, 0.2), unit(1), unit(1, 0.3)])

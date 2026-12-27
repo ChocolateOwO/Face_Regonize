@@ -158,6 +158,7 @@ class NoPersistTests(PersistCase):
             self.assertEqual([r["first_name"] for r in matched], ["Ann", "Ben"])
             self.assertEqual(matched[0]["name"], "Ann Alpha")
             self.assertNotIn("person_id", out["results"][1])
+            self.assertEqual([r.get("name_taken") for r in out["results"]], [None, None, None, True])
 
     def test_zero_faces(self):
         self.faces = []
@@ -249,6 +250,35 @@ class DefaultBehaviourTests(PersistCase):
             result, _ = self.central()
         self.assertEqual([r["codename"] for r in result["results"]][:1], ["Red-Fox-1"])
         self.assertEqual(len(seen), 1)  # not recorded again in the background
+
+    def test_face_that_lost_its_name_gets_no_codename(self):
+        with patch.object(recognition.visitor_service, "get_settings", return_value={"enabled": True, "show_names": True}), \
+                patch.object(recognition.storage_service, "decode_image"), \
+                patch.object(recognition.visitor_service, "crop_face"), \
+                patch.object(recognition.visitor_service, "observe", return_value="Red-Fox-1") as observe:
+            codes = recognition._record_visitors(b"", "CAM", [face(0), face(0, 40), face(None, 80)],
+                                                 [("p", "P", "P P", "0001", 0.9), (None, None, None, None, 0.6),
+                                                  (None, None, None, None, 0.1)], [(0, 0, 9, 9)] * 3, 0.45)
+        self.assertEqual(codes, ["Red-Fox-1", None, "Red-Fox-1"])
+        self.assertEqual(observe.call_count, 2)
+
+    def test_linked_visitor_does_not_repeat_a_name_in_the_picture(self):
+        self.faces = [face(0), face(None, 40)]
+        name = self.central()[0]["results"][0]["name"]
+        with patch.object(recognition, "_record_visitors", return_value=[None, "Red-Fox-1"]), \
+                patch.object(recognition.visitor_service, "names", return_value={"Red-Fox-1": name}):
+            entry = self.central()[0]["results"][1]
+        self.assertIsNone(entry["codename"])
+        self.assertNotIn("linked_name", entry)
+        self.assertTrue(entry["name_taken"])
+
+    def test_two_unknown_faces_do_not_share_a_linked_name(self):
+        self.faces = [face(None), face(None, 40)]
+        with patch.object(recognition, "_record_visitors", return_value=["Red-Fox-1", "Red-Fox-1"]), \
+                patch.object(recognition.visitor_service, "names", return_value={"Red-Fox-1": "Ann Alpha"}):
+            results = self.central()[0]["results"]
+        self.assertEqual([r.get("linked_name") for r in results], ["Ann Alpha", None])
+        self.assertEqual([r.get("name_taken") for r in results], [None, True])
 
     def test_recognize_central_second_scan_is_already(self):
         self.faces = [face(0)]

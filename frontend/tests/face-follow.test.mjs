@@ -51,6 +51,18 @@ test("a stranger in the place of someone who left does not get their name",()=>{
  assert.deepEqual(boxes.map(b=>[b.label,b.known]),[["Unknown",false]]);
 });
 
+test("a name goes to one face only: the other one does not keep it",()=>{
+ const both=picture([60,40],[200,90]),ann={...held([60,40]),patch:makePatch(both,box([60,40]))};
+ const winner={bbox:box([200,90]),status:"matched",name:"Ann"};
+ const labels=found=>holdBoxes([ann],found,1100,both,1).map(b=>[b.label,b.known]);
+ assert.deepEqual(labels([{bbox:box([60,40]),status:"unknown"},winner]),[["Unknown",false],["Ann",true]]);
+ const bob={...ann,label:"Bob"},loser={bbox:box([60,40]),status:"unknown",name_taken:true};
+ assert.deepEqual(holdBoxes([bob],[loser,winner],1100,both,1).map(b=>b.label),["Unknown","Ann"]); // nor an older name
+ assert.deepEqual(labels([winner]),[["Ann",true],["Unknown",false]]); // missed in this scan
+ assert.deepEqual(holdBoxes([{...ann,label:"Red-Fox-1",known:false,named:0}],[{...winner,hide_name:true,codename:"Red-Fox-1"}],1100,both,1).map(b=>b.label),["Red-Fox-1","Unknown"]); // a codename too
+ assert.deepEqual(labels([{bbox:box([60,40]),status:"unknown"}]),[["Ann",true]]); // nobody else has it: still held
+});
+
 test("a slow reply is matched from where the box was when the picture was taken",()=>{
  const ann={...held([40,40]),off:[60,0]}; // the face went on 60 px while the server worked
  assert.equal(holdBoxes([ann],[],1100,picture([44,40],[200,90]),1,[[4,0]]).length,1);

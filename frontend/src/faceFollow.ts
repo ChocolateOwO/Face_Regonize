@@ -115,6 +115,7 @@ export interface ScanFace {
   codename?: string | null;
   linked_name?: string;
   hide_name?: boolean;
+  name_taken?: boolean; // looks like someone whose name a stronger face in the picture has
 }
 
 const BOX_HOLD_MS = 700; // a face the detector misses keeps its box this long
@@ -141,17 +142,21 @@ export function holdBoxes(before: Box[], found: ScanFace[], now: number, sent: G
     const bbox = [b.bbox[0] + dx * scale, b.bbox[1] + dy * scale, b.bbox[2] + dx * scale, b.bbox[3] + dy * scale];
     return [{ ...b, bbox, was: b, moved: [(b.off?.[0] ?? dx) - dx, (b.off?.[1] ?? dy) - dy] as [number, number] }];
   });
+  const given = (f: ScanFace) => (f.hide_name ? undefined : f.status === "matched" ? f.name : f.linked_name);
+  // A name this scan gives to one face is not held on another one: one picture, one face per name.
+  const taken = new Set(found.map((f) => given(f) || f.codename));
   const after = found.map((f) => {
     let at = -1;
     free.forEach((b, i) => { if (overlap(f.bbox, b.bbox) > (at < 0 ? 0.2 : overlap(f.bbox, free[at].bbox))) at = i; });
     const old = at < 0 ? undefined : free.splice(at, 1)[0];
     const off = old?.moved;
-    const name = f.hide_name ? undefined : f.status === "matched" ? f.name : f.linked_name;
+    const name = given(f), keep = old && !f.name_taken && !taken.has(old.label);
     if (name) return { bbox: f.bbox, label: name, known: true, seen: now, named: now, off };
-    if (old?.known && now - old.named < NAME_HOLD_MS) return { ...old.was, bbox: f.bbox, seen: now, off };
+    if (keep && old.known && now - old.named < NAME_HOLD_MS) return { ...old.was, bbox: f.bbox, seen: now, off };
     // A box-only scan has no codename: keep the one of the same face.
-    const label = f.codename || (old && !old.known ? old.label : "Unknown");
+    const label = f.codename || (keep && !old.known ? old.label : "Unknown");
     return { bbox: f.bbox, label, known: false, seen: now, named: 0, off };
   });
-  return [...after, ...free.filter((b) => now - b.seen < BOX_HOLD_MS).map((b) => b.was)];
+  return [...after, ...free.filter((b) => now - b.seen < BOX_HOLD_MS)
+    .map((b) => (taken.has(b.label) ? { ...b.was, label: "Unknown", known: false, named: 0 } : b.was))];
 }

@@ -158,7 +158,7 @@ def _persist_recognition(file_bytes: bytes, filename: str, user_id: str, thresho
                 })
     # A camera station already recorded its faces, to answer with codenames.
     if source_kind != "node_central":
-        _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes)
+        _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes, threshold)
     t_db = time.perf_counter()
     logger.info(
         "background persist: image_save=%.0fms db_write=%.0fms (both async — did not add to response latency)",
@@ -167,16 +167,19 @@ def _persist_recognition(file_bytes: bytes, filename: str, user_id: str, thresho
     )
 
 
-def _record_visitors(file_bytes, camera, faces, matches, bboxes) -> list:
+def _record_visitors(file_bytes, camera, faces, matches, bboxes, threshold) -> list:
     """One codename (or None) per face; empty when tracking is off.
 
-    Tracking is off by default and never allowed to break a check-in."""
+    Tracking is off by default and never allowed to break a check-in.
+    A face that lost its name to a stronger face in the same picture (unknown,
+    yet at or above the threshold) gets no codename: it would teach a wrong
+    visitor, or bring the same name back through a linked one."""
     try:
         with Session(engine) as session:
             if not visitor_service.get_settings(session)["enabled"]:
                 return []
             image = storage_service.decode_image(file_bytes)
-            return [visitor_service.observe(
+            return [None if not match[0] and match[4] >= threshold else visitor_service.observe(
                     session, camera=camera, embedding=face.embedding, det_score=face.det_score,
                     face_px=bbox[2] - bbox[0], person_id=match[0], bbox=bbox,
                     frontal=visitor_service.is_frontal(getattr(face, "kps", None), face.bbox),
@@ -317,6 +320,8 @@ def run_recognition(
             })
         else:
             unknown_count += 1
+            if score >= threshold:
+                entry["name_taken"] = True  # a stronger face in this picture has that name
         results.append(entry)
 
     total_ms = (time.perf_counter() - t0) * 1000
@@ -355,9 +360,17 @@ def run_recognition(
         }
 
     if persist and source_kind == "node_central":
-        codes = _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes)
+        codes = _record_visitors(file_bytes, feed_node_id, faces, matches, scaled_bboxes, threshold)
         linked = visitor_service.names(session, codes)
-        for entry, code in zip(results, codes):
+        # A codename or linked name also shows on one face only: matched first, then the best score.
+        shown = set()
+        for entry, code in sorted(zip(results, codes), key=lambda p: (p[0]["status"] != "matched", -p[0]["confidence"])):
+            if entry["status"] == "matched":
+                shown.add(entry["name"])
+            elif code and shown & {code, linked.get(code)}:
+                code = None
+                entry["name_taken"] = True
+            shown.update(c for c in (code, linked.get(code)) if c)
             entry["codename"] = code
             if code in linked:
                 entry["linked_name"] = linked[code]  # shown instead of the codename
