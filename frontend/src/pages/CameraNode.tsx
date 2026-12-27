@@ -2294,7 +2294,7 @@ function SingleCameraStation({
       )}
 
       <div className="grid lg:grid-cols-[1fr_320px] gap-4">
-        <div ref={viewRef} className={large ? "bg-black flex items-center justify-center" : "min-w-0"}>
+        <div ref={viewRef} className={large ? "bg-black flex items-center justify-center" : "relative self-start min-w-0"}>
         <Card className={`relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0 w-full ${large ? "max-w-[calc(100vh*16/9)] border-0 rounded-none" : ""}`}>
           {/* inset-0 like the face boxes: inside the card's padding the picture is smaller than the overlay */}
           <video ref={videoRef} autoPlay playsInline muted className="absolute inset-0 w-full h-full object-contain" style={{ transform: "scaleX(-1)" }} />
@@ -2304,10 +2304,12 @@ function SingleCameraStation({
                 const [x1, y1, x2, y2] = face.bbox;
                 const left = seen.w - x2; // the preview is mirrored
                 const color = face.known ? "#22c55e" : "#facc15";
+                // a name that would run off the right edge grows to the left instead (about 0.6 em a letter)
+                const toLeft = left + face.label.length * (seen.w / 40) * 0.6 > seen.w;
                 return (
                   <g key={i}>
                     <rect x={left} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={seen.w / 400} />
-                    <text x={left} y={Math.max(y1 - seen.w / 160, seen.w / 40)} fill={color} fontSize={seen.w / 40}
+                    <text x={toLeft ? left + x2 - x1 : left} textAnchor={toLeft ? "end" : "start"} y={Math.max(y1 - seen.w / 160, seen.w / 40)} fill={color} fontSize={seen.w / 40}
                       stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{face.label}</text>
                   </g>
                 );
@@ -2332,20 +2334,23 @@ function SingleCameraStation({
                   {cctvStatus === "publishing" ? "CCTV live" : cctvStatus === "error" ? "STREAM UNAVAILABLE" : "CCTV connecting…"}
                 </Badge>
               </div>
-              <div className="absolute bottom-3 left-3 flex gap-2">
-                {!recording ? (
-                  <Button onClick={startRecording}>Start Recording</Button>
-                ) : (
-                  <Button variant="danger" onClick={stopRecording}>Stop Recording</Button>
-                )}
-                <Button variant="secondary" onClick={stopEverything}>Stop Camera</Button>
-                <Button variant="secondary" onClick={() => void (large ? document.exitFullscreen() : viewRef.current?.requestFullscreen())}>
-                  {large ? "Close large view" : "Enlarge"}
-                </Button>
-              </div>
             </>
           )}
         </Card>
+        {/* below the picture on a phone, where the buttons would cover the faces */}
+        {cameraState === "on" && (
+          <div className={`flex flex-wrap gap-2 ${large ? "absolute bottom-3 left-3" : "mt-2 sm:mt-0 sm:absolute sm:bottom-3 sm:left-3"}`}>
+            {!recording ? (
+              <Button onClick={startRecording}>Start Recording</Button>
+            ) : (
+              <Button variant="danger" onClick={stopRecording}>Stop Recording</Button>
+            )}
+            <Button variant="secondary" onClick={stopEverything}>Stop Camera</Button>
+            <Button variant="secondary" onClick={() => void (large ? document.exitFullscreen() : viewRef.current?.requestFullscreen())}>
+              {large ? "Close large view" : "Enlarge"}
+            </Button>
+          </div>
+        )}
         </div>
 
         <div className="flex flex-col gap-3">
