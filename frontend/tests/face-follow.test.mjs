@@ -75,3 +75,27 @@ test("the station does not wait for an idle browser to encode a scan",()=>{
  const page=readFileSync(new URL("../src/pages/CameraNode.tsx",import.meta.url),"utf8");
  assert.doesNotMatch(page.slice(page.indexOf("function SingleCameraStation")),/\.toBlob\(/);
 });
+
+test("a box is taken off when its face is gone, and comes back with the face",()=>{
+ const {track}=exported,ann=held([60,40]),empty=picture([null,null],[200,90]);
+ assert.equal(track(empty,ann,1000),true); // one blurred picture must not make it blink
+ assert.equal(track(empty,ann,1250),false);
+ assert.deepEqual(ann.off,[0,0]);
+ assert.equal(track(picture([64,40],[200,90]),ann,1300),true);
+ assert.deepEqual(ann.off,[4,0]);
+ assert.equal(track(empty,ann,1400),true); // counted from the new loss, not the old one
+});
+
+test("a name stays in the picture wherever its box moves",()=>{
+ const {namePlace,shortName}=exported,w=1280,em=w/40;
+ for(const label of ["Jo","Aleksandra Wiśniewska-Kowalczyk","x".repeat(200)])for(const left of [-50,0,600,1270]){
+  const {x,y}=namePlace(left,2,label,w);
+  assert.ok(x>=0&&x+shortName(label).length*em*0.6<=w+0.001&&y>=em,`${label} ${left}`);
+ }
+ assert.equal(namePlace(300,200,"Jo",w).x,300);
+});
+
+test("a Hub picture that stands still is not scanned",()=>{
+ const page=readFileSync(new URL("../src/pages/CameraNode.tsx",import.meta.url),"utf8");
+ assert.match(page,/async function scanOnce\(save: boolean\) \{\s+if \(freshRef\.current && !freshRef\.current\(\)\) return;/);
+});

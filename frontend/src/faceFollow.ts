@@ -79,6 +79,34 @@ export interface Box {
   named: number; // last scan that itself said the registered name
   patch?: Patch; // how the face looked in that scan's picture
   off?: [number, number]; // how far it has moved since, in grey-picture pixels
+  lost?: number; // since when its face is not found near the box any more
+}
+
+const LOST_MS = 200; // a blurred picture or two must not make a box blink
+
+/** Moves the box to its face in this picture. False: the face has been gone from
+ * there too long, so the box must not be drawn over the empty place. */
+export function track(g: Gray, box: Box, now: number): boolean {
+  if (!box.patch) return true;
+  const at = follow(g, box.patch, box.off ?? [0, 0]);
+  if (at) { box.off = at; box.lost = undefined; return true; }
+  box.lost ??= now;
+  return now - box.lost < LOST_MS;
+}
+
+const LONGEST_NAME = 48; // letters; more would not fit across the picture
+
+export function shortName(label: string): string {
+  const letters = Array.from(label);
+  return letters.length > LONGEST_NAME ? letters.slice(0, LONGEST_NAME - 1).join("") + "…" : label;
+}
+
+/** Where a name starts so that all of it stays in a picture `w` wide: over its box, or
+ * pushed in from the edge. A letter is about 0.6 em. */
+export function namePlace(left: number, top: number, label: string, w: number): { x: number; y: number } {
+  const size = w / 40;
+  const x = Math.max(0, Math.min(left, w - Array.from(shortName(label)).length * size * 0.6));
+  return { x, y: Math.max(top - w / 160, size) };
 }
 
 export interface ScanFace {

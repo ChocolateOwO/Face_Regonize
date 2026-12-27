@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, useLayoutEffect } from "react";
-import { FOLLOW_WIDTH, follow, holdBoxes, makePatch, toGray, type Box, type Gray } from "../faceFollow";
+import { FOLLOW_WIDTH, holdBoxes, makePatch, namePlace, shortName, toGray, track, type Box, type Gray } from "../faceFollow";
 import { useSearchParams } from "react-router-dom";
 import { apiGet, apiPostForm, apiPostJson, apiPutJson } from "../api/client";
 import {
@@ -130,7 +130,7 @@ const SHARED_CAMERA = /^Unity Video Capture/i;
 
 /** The Mice Hub's own stream of the camera the browser could not open: the camera's
  * full picture, not the Hub's smaller virtual camera. Null when there is none. */
-async function openHubTwin(deviceId: string | null): Promise<MediaStream | null> {
+async function openHubTwin(deviceId: string | null): Promise<HubStreamHandle | null> {
   try {
     const local = await listCameras();
     const target = local.find((c) => (deviceId ? c.deviceId === deviceId : !SHARED_CAMERA.test(c.label)));
@@ -140,14 +140,15 @@ async function openHubTwin(deviceId: string | null): Promise<MediaStream | null>
       hub = await fetchHubCameras(apiGet);
     }
     const twin = target && hubTwin(target, [...local, ...hub.devices], window.location.hostname);
-    return twin ? (await openHubCamera(hubDevOf(twin.deviceId), { fps: 30 })).stream : null;
+    return twin ? await openHubCamera(hubDevOf(twin.deviceId), { fps: 30 }) : null;
   } catch {
     return null; // no Hub, or no picture from it: the virtual camera still works
   }
 }
 
-/** Open the chosen camera; if another program holds it, open the shared picture. */
-async function openStationCamera(deviceId: string | null): Promise<{ stream: MediaStream; shared: string }> {
+/** Open the chosen camera; if another program holds it, open the shared picture.
+ * `fresh` says whether the Hub still sends pictures: its stream keeps showing the last one. */
+async function openStationCamera(deviceId: string | null): Promise<{ stream: MediaStream; shared: string; fresh?: () => boolean }> {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { ...videoConstraints(deviceId), ...CAMERA_CONSTRAINTS },
@@ -156,7 +157,7 @@ async function openStationCamera(deviceId: string | null): Promise<{ stream: Med
   } catch (err) {
     if (!(err instanceof DOMException && err.name === "NotReadableError")) throw err;
     const full = await openHubTwin(deviceId);
-    if (full) return { stream: full, shared: "full picture from the Mice Hub" };
+    if (full) return { stream: full.stream, shared: "full picture from the Mice Hub", fresh: full.fresh };
     const stand = (await listCameras()).find((c) => SHARED_CAMERA.test(c.label));
     if (!stand) throw err;
     const stream = await navigator.mediaDevices.getUserMedia({
@@ -1941,6 +1942,7 @@ function SingleCameraStation({
     return () => document.removeEventListener("fullscreenchange", changed);
   }, []);
   const streamRef = useRef<MediaStream | null>(null);
+  const freshRef = useRef<(() => boolean) | null>(null); // set while the picture comes from the Hub
   const activeRef = useRef(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
@@ -1968,8 +1970,9 @@ function SingleCameraStation({
     try {
       const available = await listCameras();
       const match = config.camera_label ? available.find((c) => c.label === config.camera_label) : null;
-      const { stream, shared } = await openStationCamera(match?.deviceId ?? null);
+      const { stream, shared, fresh } = await openStationCamera(match?.deviceId ?? null);
       setSharedCamera(shared);
+      freshRef.current = fresh ?? null;
       streamRef.current = stream;
       if (videoRef.current) videoRef.current.srcObject = stream;
 
@@ -2040,10 +2043,15 @@ function SingleCameraStation({
     const scale = overlay.viewBox.baseVal.width / gray.w;
     overlay.querySelectorAll("g").forEach((group, i) => {
       const box = boxesRef.current[i];
-      if (!box?.patch) return;
-      box.off = follow(gray, box.patch, box.off ?? [0, 0]) ?? box.off ?? [0, 0];
+      if (!box) return;
+      group.style.visibility = track(gray, box, performance.now()) ? "" : "hidden";
       // the preview is mirrored, so left and right swap
-      group.setAttribute("transform", `translate(${-box.off[0] * scale} ${box.off[1] * scale})`);
+      const [dx, dy] = box.off ?? [0, 0], x = -dx * scale, y = dy * scale;
+      group.setAttribute("transform", `translate(${x} ${y})`);
+      const w = overlay.viewBox.baseVal.width, name = group.querySelector("text");
+      const at = namePlace(w - box.bbox[2] + x, box.bbox[1] + y, box.label, w);
+      name?.setAttribute("x", String(at.x - x));
+      name?.setAttribute("y", String(at.y - y));
     });
   }
 
@@ -2096,6 +2104,7 @@ function SingleCameraStation({
   }
 
   async function scanOnce(save: boolean) {
+    if (freshRef.current && !freshRef.current()) return; // the Hub's picture stands still: nobody is there now
     let sent: Gray | null = null, scale = 1, size = { w: 0, h: 0 }, offs: Box["off"][] = [];
     const blob = await captureBlob((z, gray, s) => { size = z; sent = gray; scale = s; offs = boxesRef.current.map((b) => b.off); });
     if (!blob) return;
@@ -2115,6 +2124,7 @@ function SingleCameraStation({
         if (box.seen !== now || !picture) continue;
         box.patch = makePatch(picture, box.bbox.map((n) => n / scale));
         box.off ??= [0, 0]; // this box is where the face was in that picture
+        box.lost = undefined;
       }
       boxesRef.current = boxes;
       if (video && activeRef.current) {
@@ -2304,13 +2314,12 @@ function SingleCameraStation({
                 const [x1, y1, x2, y2] = face.bbox;
                 const left = seen.w - x2; // the preview is mirrored
                 const color = face.known ? "#22c55e" : "#facc15";
-                // a name that would run off the right edge grows to the left instead (about 0.6 em a letter)
-                const toLeft = left + face.label.length * (seen.w / 40) * 0.6 > seen.w;
+                const name = namePlace(left, y1, face.label, seen.w); // followFaces keeps it in the picture as the box moves
                 return (
                   <g key={i}>
                     <rect x={left} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={seen.w / 400} />
-                    <text x={toLeft ? left + x2 - x1 : left} textAnchor={toLeft ? "end" : "start"} y={Math.max(y1 - seen.w / 160, seen.w / 40)} fill={color} fontSize={seen.w / 40}
-                      stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{face.label}</text>
+                    <text x={name.x} y={name.y} fill={color} fontSize={seen.w / 40}
+                      stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{shortName(face.label)}</text>
                   </g>
                 );
               })}
