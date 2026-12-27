@@ -111,7 +111,7 @@ def extractor_version() -> str:
         rec = _file_sha(rec_file) if rec_file else "unknown"
     except Exception:  # noqa: BLE001 — provenance must never break processing
         logger.warning("Could not fingerprint the face models; extractor_version is partial", exc_info=True)
-    return f"{engine.MODEL_NAME}|det:{det}|rec:{rec}|det_size:320|tile:{TILE_SIZE}/{TILE_OVERLAP}"
+    return f"{engine.MODEL_NAME}|det:{det}|rec:{rec}|det_size:{engine.DET_SIZE[0]}|tile:{TILE_SIZE}/{TILE_OVERLAP}"
 
 
 # ---------------------------------------------------------------------------

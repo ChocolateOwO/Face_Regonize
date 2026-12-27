@@ -112,6 +112,23 @@ LIVE_VRAM_NEED_MB = int(os.environ.get("RECONIZE_LIVE_VRAM_NEED_MB", "1024"))
 LIVE_VRAM_MARGIN_MB = int(os.environ.get("RECONIZE_LIVE_VRAM_MARGIN_MB", "1024"))
 
 
+def read_det_size(text: str | None) -> tuple[int, int]:
+    """Side of the square picture the face detector sees. 320 is the tested
+    default; a larger one (384) finds small and blurred faces that 320 misses.
+    The detector needs a multiple of 32, so anything else keeps the default."""
+    try:
+        side = int((text or "").strip() or 320)
+    except ValueError:
+        side = 0
+    if side % 32 or not 320 <= side <= 1280:
+        logger.warning("RECONIZE_DET_SIZE=%r is not a multiple of 32 from 320 to 1280; using 320", text)
+        side = 320
+    return (side, side)
+
+
+DET_SIZE = read_det_size(os.environ.get("RECONIZE_DET_SIZE"))
+
+
 class InferenceBusy(RuntimeError):
     """detect_faces(lock_timeout=...) could not get the inference lock in
     time. Only callers that pass a timeout (the stateless /api/look) ever see
@@ -158,7 +175,7 @@ def _load_background_app() -> None:
                 providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
                 allowed_modules=["detection", "recognition"],
             )
-            app.prepare(ctx_id=0, det_size=(320, 320))
+            app.prepare(ctx_id=0, det_size=DET_SIZE)
             active = app.models["recognition"].session.get_providers()
             if "CUDAExecutionProvider" not in active:
                 raise RuntimeError(f"CUDA provider not active, got {active}")
@@ -171,7 +188,7 @@ def _load_background_app() -> None:
                 providers=["CPUExecutionProvider"],
                 allowed_modules=["detection", "recognition"],
             )
-            app.prepare(ctx_id=0, det_size=(320, 320))
+            app.prepare(ctx_id=0, det_size=DET_SIZE)
             _face_app = app
 
         # Opt-in, off unless MICE_FACE_OV names a folder (the mice hub sets it): the hub
@@ -183,7 +200,7 @@ def _load_background_app() -> None:
         # selection) here at startup, not on the user's first real scan.
         t0 = time.perf_counter()
         with use(BACKGROUND, "warmup"):
-            detect_faces(np.zeros((320, 320, 3), dtype=np.uint8))
+            detect_faces(np.zeros((*DET_SIZE, 3), dtype=np.uint8))
         logger.info("Model warm-up inference took %.0fms", (time.perf_counter() - t0) * 1000)
         provider = _provider_of(_face_app)
         with _state_guard:
@@ -202,7 +219,7 @@ def _apply_openvino(app) -> None:
             sys.path.insert(0, folder)
         import ov_session
 
-        used = ov_session.apply(app, det_size=(320, 320))
+        used = ov_session.apply(app, det_size=DET_SIZE)
         if used:
             logger.info("Face recognition running on OpenVINO %s", used)
     except Exception:  # noqa: BLE001 — an OpenVINO problem must never block startup; the sessions above stay
@@ -240,7 +257,7 @@ def _build_live_app(provider: str):
     embeddings. Raises if the provider silently fell back."""
     providers = [provider] if provider == "CPUExecutionProvider" else [provider, "CPUExecutionProvider"]
     app = FaceAnalysis(name=MODEL_NAME, providers=providers, allowed_modules=["detection", "recognition"])
-    app.prepare(ctx_id=-1 if provider == "CPUExecutionProvider" else 0, det_size=(320, 320))
+    app.prepare(ctx_id=-1 if provider == "CPUExecutionProvider" else 0, det_size=DET_SIZE)
     for model in (app.det_model, app.models["recognition"]):
         active = model.session.get_providers()
         if not active or active[0] != provider:
@@ -288,7 +305,7 @@ def init_live_lane(requested: str | None = None, *, builder=_build_live_app, fre
         try:
             app = builder(provider)
             with _live_lock:  # first-call cost now, not on the first robot frame
-                app.det_model.detect(np.zeros((320, 320, 3), np.uint8), max_num=0, metric="default")
+                app.det_model.detect(np.zeros((*DET_SIZE, 3), np.uint8), max_num=0, metric="default")
                 app.models["recognition"].get_feat(np.zeros((112, 112, 3), np.uint8))
             after = free_vram() if provider == "CUDAExecutionProvider" else None
             if after is not None and after < LIVE_VRAM_MARGIN_MB:

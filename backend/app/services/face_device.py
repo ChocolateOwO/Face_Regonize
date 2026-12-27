@@ -79,7 +79,7 @@ def _build(chip: str, kind: str, model):
         if chip in ("npu", "igpu"):
             import ov_session
 
-            size = (320, 320) if kind == "det" else tuple(model.input_size)
+            size = engine.DET_SIZE if kind == "det" else tuple(model.input_size)
             cache = ov_session.ROOT / ".local" / "face" / "cache"
             _built[key] = ov_session.OVSession(model.model_file, _openvino_devices()[chip], cache, size=size)
         else:
