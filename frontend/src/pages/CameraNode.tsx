@@ -2051,6 +2051,8 @@ function SingleCameraStation({
       const [dx, dy] = box.off ?? [0, 0], x = -dx * scale, y = dy * scale;
       group.setAttribute("transform", `translate(${x} ${y})`);
       const w = overlay.viewBox.baseVal.width;
+      // letters wider than the picture altogether: smaller letters
+      if (wide[i] > w) names[i].setAttribute("font-size", String(Number(names[i].getAttribute("font-size")) * (w / wide[i])));
       const at = namePlace(w - box.bbox[2] + x, box.bbox[1] + y, wide[i], w);
       names[i].setAttribute("x", String(at.x - x));
       names[i].setAttribute("y", String(at.y - y));
@@ -2305,7 +2307,7 @@ function SingleCameraStation({
         <p className="text-sm text-gray-500 mb-2">Another program holds the camera, so this is the picture it shares ({sharedCamera}).</p>
       )}
 
-      <div className="grid lg:grid-cols-[1fr_320px] gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
         <div ref={viewRef} className={large ? "bg-black flex items-center justify-center" : "relative self-start min-w-0"}>
         <Card className={`relative overflow-hidden bg-black aspect-video flex items-center justify-center p-0 w-full ${large ? "max-w-[calc(100vh*16/9)] border-0 rounded-none" : ""}`}>
           {/* inset-0 like the face boxes: inside the card's padding the picture is smaller than the overlay */}
@@ -2319,7 +2321,7 @@ function SingleCameraStation({
                 return (
                   <g key={i}>
                     <rect x={left} y={y1} width={x2 - x1} height={y2 - y1} fill="none" stroke={color} strokeWidth={seen.w / 400} />
-                    <text x={left} y={y1} /* followFaces puts it in place before it is painted */ fill={color} fontSize={seen.w / 40}
+                    <text key={face.label} x={left} y={y1} /* followFaces puts it in place before it is painted */ fill={color} fontSize={seen.w / 40}
                       stroke="black" strokeWidth={seen.w / 250} paintOrder="stroke">{shortName(face.label)}</text>
                   </g>
                 );
