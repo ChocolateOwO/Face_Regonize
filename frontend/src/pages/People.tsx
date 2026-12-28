@@ -5,7 +5,6 @@ import { apiDelete, apiGet, apiPostForm, ApiError, fileUrl } from "../api/client
 import { Badge, Button, Card, EmptyState, Input, PageHeader, Pagination, Spinner } from "../components/ui";
 import { useLiveEvents } from "../hooks/useLiveEvents";
 import { useCachedGet } from "../hooks/useCachedGet";
-import DuplicateReview from "../components/DuplicateReview";
 import MergeDialog from "../components/MergeDialog";
 
 interface Person {
@@ -114,7 +113,6 @@ export default function People() {
         }
       />
 
-      <DuplicateReview version={data} onChange={load} />
 
       <Card className="mb-4">
         <Input placeholder="Search by name, ID, or email..." value={search} onChange={(e) => setSearch(e.target.value)} />

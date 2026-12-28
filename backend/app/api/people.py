@@ -6,7 +6,8 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
-from sqlalchemy import String, cast, func, or_
+from sqlalchemy import String, cast, func, or_, text
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.services.person_links import group_ids
@@ -17,8 +18,11 @@ from app.face_recognition.enrollment import EnrollmentFaceError, select_primary_
 from app.face_recognition.index import recognition_index
 from app.services.index_sync import apply_index_change
 from app.services.import_service import bump_high_water_if_greater, next_auto_id_start
-from app.models.models import PersonLink, PersonNotSame, Attendance, ConsentRecord, FaceDetection, Person, User
-from app.services import person_tags, storage_service
+from app.models.models import (
+    Attendance, ConsentRecord, EnrollmentDuplicate, FaceDetection, Person, PersonFaceReference,
+    PersonLink, PersonNotSame, User,
+)
+from app.services import person_links, person_tags, settings_cache, storage_service
 from app.services.local_time import aware
 from app.services.person_address import CallAsError, normalize_call_as, normalize_language, normalize_title
 
@@ -165,6 +169,7 @@ def create_person(
     existing = session.exec(select(Person).where(Person.participant_id == participant_id)).first()
     if existing:
         raise HTTPException(409, f"Participant ID '{participant_id}' already exists.")
+    session.rollback()  # The enrollment transaction starts with the insert after photo processing.
     tag_list = _parse_tags(tags) if isinstance(tags, str) else []
 
     file_bytes = photo.file.read()
@@ -182,20 +187,27 @@ def create_person(
     # Re-encoded only if the upload was HEIC, so the photo is displayable in a
     # browser. The embedding above came from the original bytes either way.
     display_bytes, ext = storage_service.to_displayable_bytes(file_bytes)
-    image_path = storage_service.save_person_image(participant_id, display_bytes, ext)
-
     person = Person(
         participant_id=participant_id,
         first_name=first_name,
         last_name=last_name,
         email=email or None,
-        image_path=image_path,
+        image_path="",
         image_source="manual",
         embedding=face.embedding.tobytes(),
         det_score=face.det_score,
         tags=tag_list,
     )
     session.add(person)
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        if session.exec(select(Person.id).where(Person.participant_id == participant_id)).first():
+            raise HTTPException(409, f"Participant ID '{participant_id}' already exists.") from exc
+        raise
+    person_links.record_enrollment_duplicate(session, person, settings_cache.get_threshold())
+    person.image_path = storage_service.save_person_image(participant_id, display_bytes, ext)
     session.commit()
     session.refresh(person)
     # Advances the persistent participant-ID high-water mark (Phase L1) if
@@ -207,6 +219,41 @@ def create_person(
     # committed rows so RAM cannot silently disagree with the database.
     apply_index_change(session, lambda: recognition_index.upsert(person), what="create participant")
     return _person_out(session, person)
+
+
+@router.get("/{person_id}/references")
+def list_references(person_id: str, session: Session = Depends(get_session), user: User = Depends(require_admin)):
+    refs = session.exec(select(PersonFaceReference).where(PersonFaceReference.person_id == person_id)).all()
+    return [{"id": ref.id, "image_path": ref.image_path} for ref in refs]
+
+
+@router.post("/{person_id}/references", status_code=201)
+def add_reference(person_id: str, photo: UploadFile = File(...),
+                  session: Session = Depends(get_session), user: User = Depends(require_admin)):
+    file_bytes = photo.file.read()
+    img = storage_service.decode_image(file_bytes)
+    if img is None:
+        raise HTTPException(400, "Could not decode the uploaded image.")
+    try:
+        face = select_primary_enrollment_face(detect_faces(img, workload="enrollment"))
+    except EnrollmentFaceError as exc:
+        raise HTTPException(422, exc.message) from exc
+    display_bytes, ext = storage_service.to_displayable_bytes(file_bytes)
+    _begin_reference_write(session)
+    person = session.get(Person, person_id)
+    if person is None:
+        raise HTTPException(404, "Person not found")
+    reference = PersonFaceReference(person_id=person_id, image_path="", embedding=face.embedding.tobytes())
+    reference.image_path = storage_service.save_face_reference(reference.id, display_bytes, ext)
+    session.add(reference)
+    try:
+        session.commit()
+    except Exception:
+        storage_service.storage_abs_path(reference.image_path).unlink(missing_ok=True)
+        raise
+    apply_index_change(session, lambda: recognition_index.upsert(person, reference=reference),
+                       what="add face reference")
+    return {"id": reference.id, "image_path": reference.image_path}
 
 
 @router.put("/{person_id}")
@@ -319,6 +366,7 @@ def delete_all_people(session: Session = Depends(get_session), user: User = Depe
     person (unknown-face detections with no person_id are left alone, since
     they don't reference anyone). Also clears the in-memory recognition
     index so it stops matching against embeddings that no longer exist."""
+    _begin_reference_write(session)
     people = session.exec(select(Person)).all()
     count = len(people)
 
@@ -331,11 +379,14 @@ def delete_all_people(session: Session = Depends(get_session), user: User = Depe
             session.delete(d)
     from app.services import identity_candidate_service
     identity_candidate_service.forget_person(session, None)
+    reference_paths = _delete_references(session)
     for p in people:
         session.delete(p)
     for row in [*session.exec(select(PersonLink)).all(), *session.exec(select(PersonNotSame)).all()]:
         session.delete(row)
     session.commit()
+    for path in reference_paths:
+        storage_service.storage_abs_path(path).unlink(missing_ok=True)
     recognition_index.set_links({})
 
     apply_index_change(session, lambda: recognition_index.rebuild([]), what="delete all participants")
@@ -344,13 +395,14 @@ def delete_all_people(session: Session = Depends(get_session), user: User = Depe
 
 @router.delete("/{person_id}")
 def delete_person(person_id: str, session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    _begin_reference_write(session)
     p = session.get(Person, person_id)
     if not p:
         raise HTTPException(404, "Person not found")
     if len(group_ids(session, [person_id])) > 1:
         # Deleting one side would silently change who the other answers as
         # (a hidden name could reappear, a decline could be lost).
-        raise HTTPException(409, "This person is linked to another record. Separate them on the People page first.")
+        raise HTTPException(409, "This person is linked to another record. Separate them in Reports first.")
     for pair in session.exec(select(PersonNotSame).where(or_(PersonNotSame.a_id == person_id, PersonNotSame.b_id == person_id))).all():
         session.delete(pair)
     session.exec(select(FaceDetection).where(FaceDetection.person_id == person_id))
@@ -358,7 +410,30 @@ def delete_person(person_id: str, session: Session = Depends(get_session), user:
         session.delete(a)
     from app.services import identity_candidate_service
     identity_candidate_service.forget_person(session, person_id)
+    reference_paths = _delete_references(session, person_id)
     session.delete(p)
     session.commit()
     apply_index_change(session, lambda: recognition_index.remove(person_id), what="delete participant")
+    for path in reference_paths:
+        storage_service.storage_abs_path(path).unlink(missing_ok=True)
     return {"deleted": True}
+
+
+def _begin_reference_write(session: Session) -> None:
+    """Serialize reference uploads with participant deletion in SQLite."""
+    session.rollback()  # End the read transaction from authentication.
+    session.execute(text("BEGIN IMMEDIATE"))
+
+
+def _delete_references(session: Session, person_id: str | None = None) -> list[str]:
+    alerts = select(EnrollmentDuplicate)
+    references = select(PersonFaceReference)
+    if person_id is not None:
+        alerts = alerts.where(or_(EnrollmentDuplicate.person_id == person_id, EnrollmentDuplicate.matched_id == person_id))
+        references = references.where(PersonFaceReference.person_id == person_id)
+    for alert in session.exec(alerts).all():
+        session.delete(alert)
+    rows = session.exec(references).all()
+    for ref in rows:
+        session.delete(ref)
+    return [ref.image_path for ref in rows]

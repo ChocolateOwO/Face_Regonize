@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 
 from app.services import person_links
 from app.models.identity_models import EventIdentitySample
-from app.models.models import Person
+from app.models.models import Person, PersonFaceReference
 
 # How several trusted references for ONE person collapse into that person's
 # single score. The plan leaves this an explicit benchmarking choice rather
@@ -113,6 +113,13 @@ class EventIdentityGallery:
                 person_ids.append(person.id)
                 # Enrollment is a deliberate, curated reference photo, so it
                 # carries full weight unless a sample proves better.
+                qualities.append(1.0)
+
+        for reference in session.exec(select(PersonFaceReference)).all():
+            vector = _unpack(reference.embedding)
+            if vector is not None:
+                vectors.append(vector)
+                person_ids.append(reference.person_id)
                 qualities.append(1.0)
 
         for sample in session.exec(

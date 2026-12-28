@@ -32,8 +32,9 @@ from app.config import (
 from app.database.db import engine, init_db
 from app.face_recognition.engine import get_face_app, init_hybrid, init_live_lane
 from app.face_recognition.index import recognition_index
-from app.models.models import Person, User
-from app.services import maintenance, person_links, settings_cache, sheet_autosync
+from app.models.models import User
+from app.services import maintenance, settings_cache, sheet_autosync
+from app.services.index_sync import rebuild_index
 from app.services.photo_processing_service import run_retention_cleanup
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s: %(message)s")
@@ -163,8 +164,7 @@ async def on_startup() -> None:
     model_ready_ms = (time.perf_counter() - t_model_start) * 1000
 
     with Session(engine) as session:
-        recognition_index.rebuild(session.exec(select(Person)).all())
-        recognition_index.set_links(person_links.links(session))
+        rebuild_index(session)
         settings_cache.load_from_db(session)
 
     logger.info(

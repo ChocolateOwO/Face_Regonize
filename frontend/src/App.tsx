@@ -16,7 +16,7 @@ import Import from "./pages/Import";
 import Uploads from "./pages/Uploads";
 import UploadDetail from "./pages/UploadDetail";
 import History from "./pages/History";
-import Reports from "./pages/Reports";
+import Reports, { DuplicateReport } from "./pages/Reports";
 import Settings from "./pages/Settings";
 import Pdpa from "./pages/Pdpa";
 import PdpaDetail from "./pages/PdpaDetail";
@@ -64,6 +64,7 @@ function AppRoutes() {
                 <Route path="/uploads/:id" element={<UploadDetail />} />
                 <Route path="/history" element={<History />} />
                 <Route path="/reports" element={<Reports />} />
+                <Route path="/reports/duplicates" element={<DuplicateReport />} />
                 <Route path="/settings" element={<Settings />} />
                 <Route path="/pdpa" element={<Pdpa />} />
                 <Route path="/pdpa/:id" element={<PdpaDetail />} />

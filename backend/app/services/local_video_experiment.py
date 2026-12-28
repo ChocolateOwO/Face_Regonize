@@ -27,15 +27,13 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from types import SimpleNamespace
 import cv2
 import numpy as np
-from sqlmodel import Session, select
-from app.services import person_links
+from sqlmodel import Session
+from app.services.index_sync import rebuild_index
 from app.config import BACKEND_DIR
 from app.database.db import engine as db_engine
 from app.face_recognition.index import RecognitionIndex
-from app.models.models import Person
 from app.services import settings_cache
 from app.services.scan_settings import ScanSettings, next_scan_start
 
@@ -508,13 +506,9 @@ def identity_snapshot() -> tuple[RecognitionIndex, dict]:
     """Read identities once, freeze matcher and current configuration."""
     from app.face_recognition import engine
     app = engine.get_face_app()
-    with Session(db_engine) as session:
-        rows = session.exec(select(Person.id, Person.first_name, Person.last_name, Person.participant_id, Person.embedding)).all()
-        people = [SimpleNamespace(id=r[0], first_name=r[1], last_name=r[2], participant_id=r[3], embedding=r[4]) for r in rows]
     index = RecognitionIndex()
-    index.rebuild(people)
     with Session(db_engine) as session:
-        index.set_links(person_links.links(session))
+        rebuild_index(session, index)
     return index, dict(name=engine.MODEL_NAME, provider=engine.get_active_provider(),
         detector_provider=app.det_model.session.get_providers()[0],
         threshold=settings_cache.get_threshold(), detection_threshold=float(app.det_model.det_thresh),

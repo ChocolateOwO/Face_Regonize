@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiGet, apiPostJson, ApiError, fileUrl } from "../api/client";
-import { Badge, Button, Card } from "./ui";
+import { Badge, Button, Card, Spinner } from "./ui";
 
 export interface Face {
   id: string;
@@ -14,7 +14,7 @@ export interface Face {
 }
 
 interface Review {
-  pairs: { a: Face; b: Face; score: number; reasons: ("face" | "name" | "email")[] }[];
+  pairs: { a: Face; b: Face; score: number; enrollment?: boolean; reasons: ("face" | "name" | "email")[] }[];
   groups: { primary: Face; members: Face[] }[];
 }
 
@@ -22,21 +22,21 @@ const REASONS = { face: "similar face", name: "same name", email: "same email" }
 
 export function FaceTile({ face, children }: { face: Face; children?: React.ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-1 w-36 text-center">
-      <img src={fileUrl(face.image_path, face.updated_at)} alt={`Photo of ${face.name}`} className="w-24 h-24 rounded-lg object-cover" />
-      <div className="font-medium text-gray-900 break-words max-w-full">{face.name}</div>
-      <div className="text-xs text-gray-500">ID {face.participant_id}</div>
+    <div className="flex w-full min-w-0 max-w-44 flex-col items-center gap-1 text-center">
+      <img src={fileUrl(face.image_path, face.updated_at)} alt={`Photo of ${face.name}`} className="aspect-square w-full max-w-36 rounded-lg object-cover" />
+      <div className="max-w-full break-words text-sm font-medium text-gray-900 sm:text-base">{face.name}</div>
+      <div className="max-w-full break-words text-xs text-gray-500">ID {face.participant_id}</div>
       {face.declined && <Badge tone="bad">PDPA declined</Badge>}
       {children}
     </div>
   );
 }
 
-export default function DuplicateReview({ version, onChange }: { version: unknown; onChange: () => void }) {
+export default function DuplicateReview() {
   const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [all, setAll] = useState(false); // a long list must not bury the table
+  const [all, setAll] = useState(false);
 
   const load = useCallback(() => {
     apiGet("/api/duplicates")
@@ -47,15 +47,13 @@ export default function DuplicateReview({ version, onChange }: { version: unknow
       .catch((e) => setError(e instanceof ApiError ? e.message : "Could not check for look-alike faces."));
   }, []);
 
-  // Re-check whenever the people list was refetched (add, edit, delete, import).
-  useEffect(load, [load, version]);
+  useEffect(load, [load]);
 
   async function send(path: string, body: object) {
     setBusy(true);
     try {
       await apiPostJson(`/api/duplicates/${path}`, body);
       load();
-      onChange();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "That did not save. Try again.");
     } finally {
@@ -65,8 +63,6 @@ export default function DuplicateReview({ version, onChange }: { version: unknow
 
   const pairs = review?.pairs ?? [];
   const groups = review?.groups ?? [];
-  if (!error && !pairs.length && !groups.length) return null;
-
   return (
     <Card className="mb-4">
       {error && (
@@ -74,36 +70,39 @@ export default function DuplicateReview({ version, onChange }: { version: unknow
           {error} <button className="underline" onClick={load}>Retry</button>
         </p>
       )}
+      {!review && !error && <Spinner label="Loading duplicate review..." />}
+      {review && pairs.length === 0 && <p className="text-sm text-gray-700">No pairs awaiting review.</p>}
       {pairs.length > 0 && (
         <section>
           <h2 className="font-semibold text-amber-700">
             {pairs.length === 1 ? "1 pair" : `${pairs.length} pairs`} may be the same person
           </h2>
           <p className="text-sm text-gray-500 mb-3">
-            Compare the photos. If one record has the wrong photo, choose Change photo. Nothing is deleted either way.
+            Compare both photos and verify the guest in person before choosing the name to show.
           </p>
           <ul className="space-y-4">
-            {(all ? pairs : pairs.slice(0, 3)).map(({ a, b, score, reasons }) => (
+            {(all ? pairs : pairs.slice(0, 3)).map(({ a, b, score, reasons, enrollment }) => (
               <li key={`${a.id}:${b.id}`} className="border border-gray-200 rounded-lg p-3">
-                <div className="flex flex-wrap justify-center gap-4">
+                <div className="grid grid-cols-2 justify-items-center gap-3">
                   {[a, b].map((face) => {
                     const other = face === a ? b : a;
                     return (
                       <FaceTile key={face.id} face={face}>
-                        <Button disabled={busy} onClick={() => send("same", { keep_id: face.id, other_ids: [other.id] })}>
-                          Same, show this name
+                        <Button className="mt-auto" disabled={busy} onClick={() => send("same", { keep_id: face.id, other_ids: [other.id] })}>
+                          Merge, keep this name
                         </Button>
-                        <Link to={`/people/${face.id}`} className="text-xs text-indigo-600 underline py-1">Change photo</Link>
+                        <Link to={`/people/${face.id}`} className="text-xs text-indigo-600 underline py-1">View participant</Link>
                       </FaceTile>
                     );
                   })}
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-3 mt-3">
                   <span className="text-xs text-gray-500">
-                    Suggested: {reasons.map((r) => REASONS[r]).join(", ")} · face similarity {Math.max(0, Math.round(score * 100))}%
+                    {enrollment ? "Flagged at enrollment" : reasons.map((r) => REASONS[r]).join(", ")}
+                    {" · "}{Math.max(0, Math.round(score * 100))}% face similarity
                   </span>
                   <Button variant="secondary" disabled={busy} onClick={() => send("different", { keep_id: a.id, other_id: b.id })}>
-                    Different people
+                    Keep separate
                   </Button>
                 </div>
               </li>
@@ -121,7 +120,7 @@ export default function DuplicateReview({ version, onChange }: { version: unknow
           <summary className="cursor-pointer text-sm font-medium text-gray-700">Linked as the same person ({groups.length})</summary>
           <ul className="space-y-4 mt-3">
             {groups.map(({ primary, members }) => (
-              <li key={primary.id} className="flex flex-wrap justify-center gap-4 border border-gray-200 rounded-lg p-3">
+              <li key={primary.id} className="grid grid-cols-2 justify-items-center gap-4 rounded-lg border border-gray-200 p-3 sm:grid-cols-3">
                 <FaceTile face={primary}>
                   <Badge tone="good">Name shown on scan</Badge>
                 </FaceTile>

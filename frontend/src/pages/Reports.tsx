@@ -1,8 +1,11 @@
 // Reports page: attendance totals per activity and exports.
-import { Fragment, useState } from "react";
+import { Fragment, useContext, useState } from "react";
+import { Link } from "react-router-dom";
 import { apiGet, downloadFile } from "../api/client";
 import { Badge, Button, Card, EmptyState, PageHeader, Spinner, StatCard } from "../components/ui";
 import { useCachedGet } from "../hooks/useCachedGet";
+import { AdminAccess } from "../components/Layout";
+import DuplicateReview from "../components/DuplicateReview";
 
 interface ReportsData {
   total_participants: number;
@@ -57,6 +60,7 @@ function fmt(iso: string | null): string {
 }
 
 export default function Reports() {
+  const isAdmin = useContext(AdminAccess);
   const { data } = useCachedGet<ReportsData>("/api/reports");
   const { data: byActivity } = useCachedGet<ActivityReport>("/api/reports/activities");
   // Which activity has its participant list expanded, and that list. Only one
@@ -79,6 +83,7 @@ export default function Reports() {
     return (
       <div>
         <PageHeader title="Reports" subtitle="Event statistics computed from real attendance and detection data." />
+        {isAdmin && <Link className="mb-4 inline-block text-indigo-700 underline" to="/reports/duplicates">Duplicate review</Link>}
         <Card><Spinner label="Loading reports..." /></Card>
       </div>
     );
@@ -104,6 +109,7 @@ export default function Reports() {
         }
       />
 
+      {isAdmin && <Link className="mb-4 inline-block text-indigo-700 underline" to="/reports/duplicates">Duplicate review</Link>}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <StatCard label="Total Participants" value={data.total_participants} />
         <StatCard label="Attendance %" value={`${data.attendance_percentage}%`} tone="good" />
@@ -270,6 +276,21 @@ export default function Reports() {
           )}
         </Card>
       </div>
+    </div>
+  );
+}
+
+export function DuplicateReport() {
+  const isAdmin = useContext(AdminAccess);
+  return (
+    <div>
+      <PageHeader
+        title="Duplicate review"
+        subtitle="Review possible duplicate enrollments and manage linked participants."
+        action={<Link className="text-indigo-700 underline" to="/reports">Back to Reports</Link>}
+      />
+      {isAdmin === null ? <Spinner label="Checking access..." /> :
+        isAdmin ? <DuplicateReview /> : <Card>Admin access required.</Card>}
     </div>
   );
 }

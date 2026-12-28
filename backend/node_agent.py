@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from hashlib import sha256
 import logging
 import sys
 import threading
@@ -119,6 +120,7 @@ class Agent:
         self.central_reachable = False
         self._stop = threading.Event()
         self._auth_token: str | None = None
+        self._index_digest: bytes | None = None
         # Central's run_server.py serves https with a SELF-SIGNED certificate
         # (see its own docstring) - a browser handles that with a one-time
         # "accept the warning" click, which a Python client has no equivalent
@@ -151,7 +153,7 @@ class Agent:
         return {"Authorization": f"Bearer {self._auth_token}"} if self._auth_token else {}
 
     def refresh_index(self) -> bool:
-        """Pull the current index if our version disagrees with Central's.
+        """Pull Central's index and rebuild locally when the snapshot changes.
         Returns True on success (whether or not a refresh was actually
         needed) so the caller can tell "checked and current" from "could not
         reach Central" (§31/§32 — this is what CENTRAL SERVER DISCONNECTED
@@ -162,14 +164,15 @@ class Agent:
                 headers=self._headers(), timeout=5, verify=self.verify_tls,
             )
             resp.raise_for_status()
-            data = resp.json()
+            digest = sha256(resp.content).digest()
+            data = resp.json() if digest != self._index_digest else None
             self.central_reachable = True
         except Exception as e:  # noqa: BLE001 — a network hiccup must not crash the poll loop
             logger.warning("Central unreachable: %s", e)
             self.central_reachable = False
             return False
 
-        if data["version"] != self.index.version():
+        if data is not None:
             people = [
                 type("P", (), {  # a tiny throwaway object with just the attrs rebuild() reads
                     "id": p["participant_id"], "first_name": p["name"], "last_name": "",
@@ -179,12 +182,8 @@ class Agent:
                 for p in data["participants"]
             ]
             self.index.rebuild(people)
-            # rebuild() bumps its OWN internal counter, which will not equal
-            # Central's version number (they are two independent counters) -
-            # deliberately: this class's next self.index.version() is not
-            # meant to be compared to Central's number again, only used as a
-            # cheap "did anything change locally" signal for /health.
             self.threshold = data["threshold"]
+            self._index_digest = digest
             logger.info("Recognition index refreshed: %d participants (Central version %d)",
                        len(data["participants"]), data["version"])
         return True
