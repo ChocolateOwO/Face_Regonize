@@ -48,7 +48,8 @@ test("unknown addresses get the not-found page inside the app",()=>{
 
 function layout({path="/people",search="",role="admin",security={jwt_secret_default:false,admin_password_default:false,fix:[]}}={}){
  const st={cursor:0,dirty:true,hooks:[],effects:[]};let tree,root=null,rootProps=null;
- const react={useState:i=>{const k=st.cursor++;st.hooks[k]??={v:typeof i==="function"?i():i};return [st.hooks[k].v,v=>{st.hooks[k].v=typeof v==="function"?v(st.hooks[k].v):v;st.dirty=true;}];},
+ const react={createContext:()=>({Provider:"ContextProvider"}),
+  useState:i=>{const k=st.cursor++;st.hooks[k]??={v:typeof i==="function"?i():i};return [st.hooks[k].v,v=>{st.hooks[k].v=typeof v==="function"?v(st.hooks[k].v):v;st.dirty=true;}];},
   useEffect:(fn,deps)=>{const k=st.cursor++;const prev=st.hooks[k];const changed=!prev||!deps||deps.some((d,i)=>d!==prev.deps[i]);if(changed){st.effects.push(fn);st.hooks[k]={deps};}}};
  const jsx=(type,props)=>({type,props});
  globalThis.document={documentElement:{lang:""}};

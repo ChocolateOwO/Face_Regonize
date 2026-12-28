@@ -63,8 +63,10 @@ def file_reader(
 @router.get("/{path:path}")
 def get_file(path: str, user: User = Depends(file_reader)):
     resolved = (STORAGE_PATH / path).resolve()
-    if not str(resolved).startswith(str(STORAGE_PATH.resolve())):
+    if not resolved.is_relative_to(STORAGE_PATH.resolve()):
         raise HTTPException(400, "Invalid path")
+    if resolved.is_relative_to(STORAGE_PATH.resolve() / "face-references") and user.role != "admin":
+        raise HTTPException(403, "Admin access required")
     # A grid thumbnail is derived and disposable, so a batch that predates
     # thumbnails (or one whose tile was cleaned up) generates it here, on the
     # image request itself. Doing it per image rather than per page keeps the

@@ -1,10 +1,12 @@
 // Page shell: sidebar menu, phone menu, language/help links and the security banner.
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { apiGet } from "../api/client";
 import { applyLanguage, helpUrl } from "../language";
+
+export const AdminAccess = createContext<boolean | null>(null);
 
 const NAV: { to: string; label: string; icon: string; adminOnly?: boolean }[] = [
   { to: "/", label: "Dashboard", icon: "📊" },
@@ -83,16 +85,16 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { username, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   // Below 768 px the menu is a drawer opened from the top bar.
   const [menuOpen, setMenuOpen] = useState(false);
   const language = applyLanguage(location.search);
   useEffect(() => {
     let current = true;
-    setIsAdmin(false);
+    setIsAdmin(null);
     apiGet("/api/auth/me")
       .then(user => { if (current) setIsAdmin(user.role === "admin"); })
-      .catch(() => {});
+      .catch(() => { if (current) setIsAdmin(false); });
     return () => { current = false; };
   }, [username]);
   useEffect(() => setMenuOpen(false), [location.pathname]);
@@ -149,7 +151,7 @@ export default function Layout({ children }: { children: ReactNode }) {
             Help
           </a>
         </div>
-        <SecurityBanner isAdmin={isAdmin} />
+        <SecurityBanner isAdmin={isAdmin === true} />
         <UpdateBanner />
         <nav className="flex-1 py-3 px-2 space-y-1 overflow-y-auto">
           {NAV.filter(item => !item.adminOnly || isAdmin).map((item) => (
@@ -182,7 +184,9 @@ export default function Layout({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main className="flex-1 min-w-0 min-h-0 overflow-y-auto">
-        <div className="max-w-6xl mx-auto p-4 md:p-6">{children}</div>
+        <div className="max-w-6xl mx-auto p-4 md:p-6">
+          <AdminAccess.Provider value={isAdmin}>{children}</AdminAccess.Provider>
+        </div>
       </main>
     </div>
   );

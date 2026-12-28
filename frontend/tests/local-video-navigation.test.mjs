@@ -21,6 +21,7 @@ function harness(response, pathname = "/") {
   let cursor = 0, dirty = true, tree, username = "Synthetic Admin";
   const hooks = [], effects = [], requests = [];
   const react = {
+    createContext: () => ({ Provider: "AdminAccessProvider" }),
     useState: initial => {
       const index = cursor++; hooks[index] ??= { value: initial };
       return [hooks[index].value, value => { hooks[index].value = value; dirty = true; }];
@@ -67,6 +68,7 @@ test("verified admin sees clearly labelled video experiment near CCTV", async ()
   assert.ok(links.some(link => link.props.to === "/photo-batches"));
   assert.doesNotMatch(text(app.tree()), /Legacy.*Experiment/);
   assert.deepEqual(app.requests, ["/api/auth/me"]);
+  assert.equal(nodes(app.tree()).find(node => node.type === "AdminAccessProvider").props.value, true);
 });
 
 test("non-admin does not see video entry; existing navigation stays", async () => {
@@ -74,6 +76,7 @@ test("non-admin does not see video entry; existing navigation stays", async () =
   assert.ok(!app.links().some(link => link.props.to === videoPath));
   assert.ok(app.links().some(link => link.props.to === "/"));
   assert.ok(app.links().some(link => link.props.to === "/photo-batches"));
+  assert.equal(nodes(app.tree()).find(node => node.type === "AdminAccessProvider").props.value, false);
 });
 
 test("unverified or failed role check never assumes admin from username", async () => {

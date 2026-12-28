@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import JSON, Column, event, insert, text
@@ -23,7 +23,7 @@ class User(SQLModel, table=True):
 
 
 class Person(SQLModel, table=True):
-    """A registered participant. One reference face image -> one embedding."""
+    """A registered participant with a primary reference face image."""
 
     id: str = Field(default_factory=new_id, primary_key=True)
     participant_id: str = Field(unique=True, index=True)
@@ -51,6 +51,27 @@ class Person(SQLModel, table=True):
     # list to change it (an in-place append is not detected by the ORM).
     tags: list[str] = Field(default_factory=list,
                             sa_column=Column(JSON, nullable=False, server_default=text("'[]'")))
+
+
+class PersonFaceReference(SQLModel, table=True):
+    """An additional reference retained on its original participant record."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    person_id: str = Field(foreign_key="person.id", index=True)
+    image_path: str
+    embedding: bytes
+
+
+class EnrollmentDuplicate(SQLModel, table=True):
+    """A possible duplicate discovered during enrollment, with Sheet delivery state."""
+
+    id: str = Field(default_factory=new_id, primary_key=True)
+    person_id: str = Field(foreign_key="person.id", index=True)
+    matched_id: str = Field(foreign_key="person.id", index=True)
+    reference_id: Optional[str] = Field(default=None, foreign_key="personfacereference.id")
+    score: float
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    sheet_delivered: bool = Field(default=False, index=True)
 
 
 class PersonLink(SQLModel, table=True):

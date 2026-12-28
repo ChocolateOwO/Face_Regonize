@@ -100,6 +100,14 @@ def save_person_image(participant_id: str, file_bytes: bytes, ext: str = ".jpg")
     return str(file_path.relative_to(STORAGE_PATH))
 
 
+def save_face_reference(reference_id: str, file_bytes: bytes, ext: str) -> str:
+    directory = STORAGE_PATH / "face-references"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"{reference_id}{ext}"
+    path.write_bytes(file_bytes)
+    return path.relative_to(STORAGE_PATH).as_posix()
+
+
 def save_event_image(file_bytes: bytes, filename: str) -> tuple[str, str]:
     """Saves under storage/events/{yyyy-mm-dd}/{uuid}_{filename}.
     Returns (relative_path, thumbnail_relative_path).

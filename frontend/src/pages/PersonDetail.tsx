@@ -1,7 +1,7 @@
 // Participant page: photo, details, consent, voice profile and attendance.
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { apiDelete, apiGet, apiPostJson, fileUrl } from "../api/client";
+import { apiDelete, apiGet, apiPostForm, apiPostJson, fileUrl } from "../api/client";
 import {
   Badge,
   Button,
@@ -15,6 +15,66 @@ import {
 import { useLiveEvents } from "../hooks/useLiveEvents";
 import CallAsEditor from "../components/CallAsEditor";
 import VoiceProfileEditor from "../components/VoiceProfileEditor";
+import { AdminAccess } from "../components/Layout";
+
+interface FaceReference {
+  id: string;
+  image_path: string;
+}
+
+function ReferencePhotos({ personId }: { personId: string }) {
+  const [references, setReferences] = useState<FaceReference[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let current = true;
+    apiGet(`/api/people/${personId}/references`)
+      .then((rows: FaceReference[]) => { if (current) setReferences(rows); })
+      .catch(() => { if (current) setMessage("Could not load reference photos. Refresh to try again."); });
+    return () => { current = false; };
+  }, [personId]);
+
+  async function upload(photo: File) {
+    setSaving(true);
+    setMessage("");
+    const form = new FormData();
+    form.append("photo", photo);
+    try {
+      const reference: FaceReference = await apiPostForm(`/api/people/${personId}/references`, form);
+      setReferences(rows => [...(rows ?? []), reference]);
+      setMessage("Reference photo added.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Could not add the reference photo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="mt-4 border-t border-gray-200 pt-4">
+      <h2 className="mb-2 font-semibold text-gray-900">Additional reference photos</h2>
+      {!!references?.length && (
+        <ul className="mb-3 flex flex-wrap gap-2">
+          {references.map((ref, i) => (
+            <li key={ref.id}>
+              <img src={fileUrl(ref.image_path)} alt={`Reference photo ${i + 2}`} className="h-16 w-16 rounded-md object-cover" />
+            </li>
+          ))}
+        </ul>
+      )}
+      <input ref={input} type="file" accept="image/*,.heic,.heif" hidden onChange={event => {
+        const photo = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (photo) void upload(photo);
+      }} />
+      <Button variant="secondary" disabled={saving || references === null} onClick={() => input.current?.click()}>
+        {saving ? "Saving photo..." : "Add reference photo"}
+      </Button>
+      <p className="mt-2 text-sm text-gray-700" role="status">{message}</p>
+    </section>
+  );
+}
 
 interface ConsentHistoryItem {
   choice: "consented" | "declined";
@@ -53,6 +113,7 @@ interface PersonDetailData {
 }
 
 export default function PersonDetail() {
+  const isAdmin = useContext(AdminAccess);
   const { id } = useParams();
   const navigate = useNavigate();
   const [data, setData] = useState<PersonDetailData | null>(null);
@@ -139,6 +200,7 @@ export default function PersonDetail() {
       <div className="grid md:grid-cols-3 gap-4">
         <Card>
           <img src={fileUrl(data.image_path, data.updated_at)} className="w-full aspect-square object-cover rounded-lg mb-3" />
+          {isAdmin && <ReferencePhotos key={data.id} personId={data.id} />}
           {data.is_demo && <Badge>Demo Data</Badge>}
           <div className="text-sm text-gray-600 space-y-1 mt-3">
             <div>

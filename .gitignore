@@ -17,6 +17,7 @@ storage/events/*
 storage/thumbnails/*
 storage/photo_batches/
 storage/node_recordings/
+storage/face-references/
 backend/storage/
 !storage/people/.gitkeep
 !storage/events/.gitkeep

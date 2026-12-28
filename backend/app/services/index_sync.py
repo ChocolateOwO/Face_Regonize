@@ -24,9 +24,18 @@ from typing import Callable
 from sqlmodel import Session, select
 
 from app.face_recognition.index import recognition_index
-from app.models.models import Person
+from app.models.models import Person, PersonFaceReference
+from app.services.person_links import links
 
 logger = logging.getLogger(__name__)
+
+
+def rebuild_index(session: Session, index=recognition_index) -> None:
+    index.rebuild(
+        session.exec(select(Person)).all(),
+        session.exec(select(PersonFaceReference)).all(),
+        links=links(session),
+    )
 
 # What the API should report when the index mutation failed but the rebuild
 # put things right. The database change is committed and the index now agrees
@@ -62,7 +71,7 @@ def apply_index_change(session: Session, mutate: Callable[[], None], *, what: st
             "Rebuilding the index from the database.", what
         )
         try:
-            recognition_index.rebuild(session.exec(select(Person)).all())
+            rebuild_index(session)
         except Exception as rebuild_error:  # noqa: BLE001
             logger.critical(
                 "Recognition index rebuild ALSO failed after %s. The database is correct but the "

@@ -42,17 +42,26 @@ class RecognitionIndex:
         # {member person_id: primary person_id}, set by an admin ("same person").
         self._links: dict[str, str] = {}
 
-    def rebuild(self, people: Iterable) -> None:
+    def rebuild(self, people: Iterable, references: Iterable = (), *,
+                links: dict[str, str] | None = None) -> None:
         people = list(people)
+        owners = {p.id: p for p in people}
+        embeddings = [p.embedding for p in people]
+        for reference in references:
+            if reference.person_id in owners:
+                people.append(owners[reference.person_id])
+                embeddings.append(reference.embedding)
         with self._lock:
             self._ids = [p.id for p in people]
             self._first_names = [p.first_name for p in people]
             self._full_names = [f"{p.first_name} {p.last_name}".strip() for p in people]
             self._participant_ids = [p.participant_id for p in people]
             if people:
-                self._matrix = np.stack([np.frombuffer(p.embedding, dtype=np.float32) for p in people])
+                self._matrix = np.stack([np.frombuffer(embedding, dtype=np.float32) for embedding in embeddings])
             else:
                 self._matrix = np.zeros((0, 512), dtype=np.float32)
+            if links is not None:
+                self._links = dict(links)
             self._version += 1
 
     # Copy-on-write (2026-10-20): upsert/remove build NEW lists and a new
@@ -61,17 +70,21 @@ class RecognitionIndex:
     # those same lists in place, a delete landing mid-match could shift the ids
     # against the matrix rows it had already read, naming the wrong person.
     # Writes are rare (enrollment, import, delete); reads are every frame.
-    def upsert(self, person) -> None:
-        emb = np.frombuffer(person.embedding, dtype=np.float32).reshape(1, -1)
+    def upsert(self, person, *, reference=None) -> None:
+        embedding = person.embedding if reference is None else reference.embedding
+        emb = np.frombuffer(embedding, dtype=np.float32).reshape(1, -1)
         full_name = f"{person.first_name} {person.last_name}".strip()
         with self._lock:
+            if reference is not None and person.id not in self._ids:
+                return  # A late update must not put a deleted participant back.
             ids, firsts = list(self._ids), list(self._first_names)
             fulls, participant_ids = list(self._full_names), list(self._participant_ids)
-            if person.id in ids:
-                i = ids.index(person.id)
-                firsts[i], fulls[i], participant_ids[i] = person.first_name, full_name, person.participant_id
+            if reference is None and person.id in ids:
+                for i, person_id in enumerate(ids):
+                    if person_id == person.id:
+                        firsts[i], fulls[i], participant_ids[i] = person.first_name, full_name, person.participant_id
                 matrix = self._matrix.copy()
-                matrix[i] = emb[0]
+                matrix[ids.index(person.id)] = emb[0]
             else:
                 ids.append(person.id)
                 firsts.append(person.first_name)
@@ -87,13 +100,12 @@ class RecognitionIndex:
     def remove(self, person_id: str) -> None:
         with self._lock:
             if person_id in self._ids:
-                i = self._ids.index(person_id)
-                keep = lambda values: values[:i] + values[i + 1:]  # noqa: E731 — new list, never in place
-                self._ids = keep(self._ids)
-                self._first_names = keep(self._first_names)
-                self._participant_ids = keep(self._participant_ids)
-                self._full_names = keep(self._full_names)
-                self._matrix = np.delete(self._matrix, i, axis=0)
+                indices = [i for i, owner in enumerate(self._ids) if owner != person_id]
+                self._ids = [self._ids[i] for i in indices]
+                self._first_names = [self._first_names[i] for i in indices]
+                self._participant_ids = [self._participant_ids[i] for i in indices]
+                self._full_names = [self._full_names[i] for i in indices]
+                self._matrix = self._matrix[indices]
                 self._version += 1
 
     def set_links(self, links: dict[str, str]) -> None:
@@ -155,7 +167,7 @@ class RecognitionIndex:
         return results
 
     def size(self) -> int:
-        return len(self._ids)
+        return len(set(self._ids))
 
 
 recognition_index = RecognitionIndex()
