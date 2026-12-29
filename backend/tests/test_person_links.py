@@ -25,7 +25,7 @@ from app.models.models import ConsentRecord, Person, User
 from app.services import person_links, storage_service
 from app.services.consent_mask import declined_ids
 from app.services.index_sync import rebuild_index
-from test_robot_contract import STATION_PASSWORD, ContractCase, hash_password, jpeg, multipart, unit
+from test_robot_contract import ROBOT_PASSWORD, STATION_PASSWORD, ContractCase, hash_password, jpeg, multipart, unit
 
 
 class PersonLinkTests(ContractCase):
@@ -139,7 +139,26 @@ class PersonLinkTests(ContractCase):
         self.assertFalse(any(pair.get("enrollment") for pair in report["pairs"]))
         _, still_pending = self.call("GET", "/api/duplicates/sheet-alerts", self.station)
         self.assertEqual(still_pending, pending)
-        self.post("sheet-alerts/delivered", {"ids": [pending[0]["id"]]})
+        robot = self.login("robot-hub", ROBOT_PASSWORD)
+        token = "relay-test-" * 4
+        outbox = "/api/duplicates/sheet-alerts"
+        delivered = outbox + "/delivered"
+        body = json.dumps({"ids": [pending[0]["id"]]}).encode()
+        for configured, credential, expected in (("", token, 401), ("", None, 401),
+                                                  (token, "wrong-relay-token", 401),
+                                                  (token, viewer, 403), (token, robot, 403)):
+            with patch.object(duplicates_api.config, "FACE_DUPLICATE_RELAY_TOKEN", configured):
+                self.assertEqual(self.call("GET", outbox, credential)[0], expected)
+                self.assertEqual(self.call("POST", delivered, credential, body)[0], expected)
+        with patch.object(duplicates_api.config, "FACE_DUPLICATE_RELAY_TOKEN", token):
+            for path in ("/api/duplicates", "/api/people/ZzReal/references",
+                         f"/api/files/{ref['image_path']}", "/api/auth/me"):
+                self.assertEqual(self.call("GET", path, token)[0], 401, path)
+            merge = json.dumps({"keep_id": person["id"], "other_ids": ["ZzReal"]}).encode()
+            self.assertEqual(self.call("POST", "/api/duplicates/same", token, merge)[0], 401)
+            self.assertEqual(self.call("GET", outbox, token), (200, pending))
+            self.assertEqual(self.call("POST", delivered, token, body), (200, {"ok": True}))
+        self.post("sheet-alerts/delivered", {"ids": [pending[0]["id"]]})  # Existing admin access and retry.
         self.assertEqual(self.call("GET", "/api/duplicates/sheet-alerts", self.station), (200, []))
 
     def test_reference_survives_rebuild_merge_rename_undo_and_deletion(self):

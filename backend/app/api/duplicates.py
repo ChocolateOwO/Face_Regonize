@@ -1,13 +1,16 @@
 """Admin review of look-alike records: same person, different people, undo."""
 from __future__ import annotations
 
+import secrets
 from datetime import timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 
-from app.auth.deps import require_admin
+from app import config
+from app.auth.deps import bearer_scheme, get_current_user, require_admin
 from app.database.db import get_session
 from app.face_recognition.index import recognition_index
 from app.models.models import EnrollmentDuplicate, Person, PersonFaceReference, User
@@ -33,6 +36,18 @@ class OneBody(BaseModel):
 
 class SheetDelivery(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=20)
+
+
+def _require_sheet_delivery(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: Session = Depends(get_session),
+) -> None:
+    token = config.FACE_DUPLICATE_RELAY_TOKEN
+    if (credentials is not None and 32 <= len(token) <= 128 and secrets.compare_digest(
+            credentials.credentials.encode("utf-8"), token.encode("utf-8"))):
+        return
+    require_admin(get_current_user(request, credentials, session))
 
 
 def _require(session: Session, *person_ids: str) -> None:
@@ -101,15 +116,15 @@ def review_list(session: Session = Depends(get_session), user: User = Depends(re
     }
 
 
-@router.get("/sheet-alerts")
-def pending_sheet_alerts(session: Session = Depends(get_session), user: User = Depends(require_admin)):
+@router.get("/sheet-alerts", dependencies=[Depends(_require_sheet_delivery)])
+def pending_sheet_alerts(session: Session = Depends(get_session)):
     rows = session.exec(select(EnrollmentDuplicate).where(EnrollmentDuplicate.sheet_delivered.is_(False))
                         .order_by(EnrollmentDuplicate.created_at, EnrollmentDuplicate.id).limit(20)).all()
     return [{"id": row.id, "created_at": row.created_at.replace(tzinfo=timezone.utc).isoformat()} for row in rows]
 
 
-@router.post("/sheet-alerts/delivered")
-def mark_sheet_delivered(body: SheetDelivery, session: Session = Depends(get_session), user: User = Depends(require_admin)):
+@router.post("/sheet-alerts/delivered", dependencies=[Depends(_require_sheet_delivery)])
+def mark_sheet_delivered(body: SheetDelivery, session: Session = Depends(get_session)):
     rows = session.exec(select(EnrollmentDuplicate).where(EnrollmentDuplicate.id.in_(body.ids),
                                                           EnrollmentDuplicate.sheet_delivered.is_(False))).all()
     for row in rows:
